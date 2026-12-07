@@ -7,6 +7,7 @@ import { DeliveryType, PriceVisibility, PricingMode, PricingStatus, ProductStatu
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
 import CheckoutPanel from "@/components/checkout-panel";
+import PremiumPlusHint from "@/components/premium-plus-hint";
 import {
   PREMIUM_PLUS_HINT_HREF,
   premiumPlusHint,
@@ -173,11 +174,30 @@ describe("checkout", () => {
     expect(formStart).toBeGreaterThan(-1);
     expect(hint).toBeGreaterThan(formStart);
     expect(hint).toBeLessThan(panel.indexOf("</form>", formStart));
-    expect(panel.split("premiumPlusHintText(")).toHaveLength(2);
+    expect(panel.split("<PremiumPlusHint ")).toHaveLength(2);
   });
 
   it("o restore do checkout não guarda a linha", () => {
     const panel = panelSource();
     for (const call of panel.match(/localStorage\.setItem\([^;]*;/g) ?? []) expect(call).not.toMatch(/Hint/);
+  });
+});
+
+describe("destaque visual da linha (componente PremiumPlusHint)", () => {
+  const textContent = (html: string) =>
+    html.replace(/<[^>]+>/g, "").replace(/&nbsp;| /g, " ");
+
+  it("texto completo exatamente igual ao de antes, com o valor em <strong>", () => {
+    const html = renderToStaticMarkup(<PremiumPlusHint className="premium-plus-hint" cents={650} />);
+    expect(textContent(html)).toBe(`${premiumPlusHintText(650).replace(/ /g, " ")} Recarregar saldo`);
+    expect(textContent(html)).toBe("Preço Premium Plus: R$ 6,50 Recarregar saldo");
+    expect(html).toMatch(/<strong>R\$( |&nbsp;| )6,50<\/strong>/);
+    expect(html).toContain('href="/minha-conta/saldo"');
+    expect(html).toContain('class="premium-plus-hint"');
+  });
+
+  it("página e checkout usam o mesmo componente, cada um com sua classe", () => {
+    expect(pageSource()).toContain('<PremiumPlusHint className="premium-plus-hint" cents={pagePremiumPlusHint}/>');
+    expect(panelSource()).toContain('<PremiumPlusHint className="checkout-premium-plus-hint" cents={premiumPlusHintCents} />');
   });
 });
