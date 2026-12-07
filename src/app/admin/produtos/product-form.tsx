@@ -108,6 +108,8 @@ export default function ProductForm({
       minQuantity: Number(f.get("minQuantity")),
       maxQuantity: Number(f.get("maxQuantity")),
       acceptsSuccessWithoutText: f.get("acceptsSuccessWithoutText") === "on",
+      // Vazio = sem campo de conta (o servidor grava null).
+      accountFieldLabel: String(f.get("accountFieldLabel") ?? ""),
     };
     const response = await fetch(
       product ? `/api/admin/products/${product.id}` : "/api/admin/products",
@@ -451,6 +453,16 @@ export default function ProductForm({
           <small className="price-warning" role="note">
             &apos;success&apos; sem texto conta como entregue e gera nota de revisão manual.
           </small>
+          <label>
+            Campo de conta no checkout (opcional)
+            <input
+              name="accountFieldLabel"
+              maxLength={80}
+              placeholder="Ex.: Usuário da conta no FRP Unlock Tool"
+              defaultValue={product?.accountFieldLabel ?? ""}
+            />
+            <small>Só vale para entrega Manual/Sob consulta sem produto do fornecedor</small>
+          </label>
         </fieldset>
         <fieldset>
           <legend>Download</legend>

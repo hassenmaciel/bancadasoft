@@ -45,6 +45,8 @@ export function checkoutErrorMessage(
   paymentMethod: "pix" | "balance" = "pix",
 ) {
   if (payload?.code === "INVALID_QUANTITY" && payload.error) return payload.error;
+  // Campo de conta do produto manual: o texto já nomeia o campo e os limites.
+  if (payload?.code === "INVALID_ACCOUNT_FIELD" && payload.error) return payload.error;
   // Erros do pagamento por saldo já chegam com texto final para o cliente.
   // Só no envio por saldo: as mensagens do PIX ficam exatamente como eram.
   if (paymentMethod === "balance" && payload?.code && BALANCE_PAYMENT_ERROR_CODES.has(payload.code) && payload.error)

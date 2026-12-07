@@ -12,7 +12,7 @@ const query = <T,>(name: string, value: T) => vi.fn(async () => {
   return value;
 });
 
-// order.count serve "Pedidos hoje" (where.createdAt) e as 6 contagens de atenção:
+// order.count serve "Pedidos hoje" (where.createdAt) e as 7 contagens de atenção:
 // separa as duas para conferir o where de cada uma.
 const ordersTodayCount = vi.fn((_args: { where: { createdAt: { gte: Date } } }) => 2);
 const attentionCount = vi.fn((_args: { where: unknown }) => 2);
@@ -46,15 +46,15 @@ describe("getAdminDashboard", () => {
     };
   });
 
-  it("keeps the same metrics and runs the 7 independent queries plus the 6 attention counts concurrently", async () => {
+  it("keeps the same metrics and runs the 7 independent queries plus the 7 attention counts concurrently", async () => {
     const data = await getAdminDashboard();
-    expect(calls).toHaveLength(13);
+    expect(calls).toHaveLength(14);
     expect(maxInFlight).toBeGreaterThan(1);
     expect(data.metrics).toEqual({
       ordersToday: 2, awaiting: 3, paid: 4, processing: 0, completed: 5, failed: 0,
       revenueCents: 1000, averageTicketCents: 250, published: 7, paused: 0, drafts: 1, users: 9, fulfillmentFailed: 2,
     });
-    expect(data.attention.map((a) => [a.key, a.count])).toEqual([["FULFILLMENT_FAILED", 2], ["PROVIDER_FAILED", 2], ["NO_FULFILLMENT", 2], ["STUCK", 2], ["MANUAL_REVIEW", 2], ["PROVIDER_REJECTED", 2]]);
+    expect(data.attention.map((a) => [a.key, a.count])).toEqual([["FULFILLMENT_FAILED", 2], ["PROVIDER_FAILED", 2], ["NO_FULFILLMENT", 2], ["STUCK", 2], ["MANUAL_REVIEW", 2], ["PROVIDER_REJECTED", 2], ["MANUAL_PENDING", 2]]);
     expect(data.attention[0].href).toBe("/admin/pedidos?attention=FULFILLMENT_FAILED");
     expect(data.recent).toEqual([{ id: "o1" }]);
   });
@@ -69,7 +69,7 @@ describe("getAdminDashboard", () => {
       await getAdminDashboard();
       expect(ordersTodayCount).toHaveBeenCalledTimes(1);
       expect(ordersTodayCount).toHaveBeenCalledWith({ where: { createdAt: { gte: new Date("2026-10-20T03:00:00Z") } } });
-      expect(attentionCount).toHaveBeenCalledTimes(6);
+      expect(attentionCount).toHaveBeenCalledTimes(7);
     });
   });
 });

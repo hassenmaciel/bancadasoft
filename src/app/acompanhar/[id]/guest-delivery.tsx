@@ -5,6 +5,7 @@ import CredentialDelivery from "@/components/credential-delivery";
 import type { DeliveryDTO } from "@/lib/dto";
 import type { CustomerFieldEcho } from "@/lib/customer-field-echo";
 import { shouldContinueGuestDeliveryPolling } from "@/lib/order-polling";
+import { MANUAL_PENDING_GUEST_MESSAGE } from "@/lib/manual-account-field";
 
 type State = {
   number: string;
@@ -16,10 +17,14 @@ type State = {
   licenseActivation?: boolean;
   // Echo do que o cliente informou no checkout (serial, ECID, conta...).
   customerFields?: CustomerFieldEcho[];
+  // Pedido pago na fila de entrega manual (produto manual sem fornecedor).
+  manualPending?: boolean;
 };
 const message = (state: State) =>
   state.delivery
     ? "Seu acesso foi liberado."
+    : state.manualPending
+      ? MANUAL_PENDING_GUEST_MESSAGE
     : state.paymentStatus === "PAID"
       ? "Pagamento confirmado. Estamos liberando seu acesso."
       : "Aguardando pagamento";

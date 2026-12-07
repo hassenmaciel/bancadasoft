@@ -28,6 +28,8 @@ async function product(slug: string) {
         include: { providerProduct: { include: { provider: true } } },
         orderBy: { sortOrder: "asc" },
       },
+      // Contagem total (inclusive inativos) para o campo de conta do produto manual.
+      _count: { select: { providerProducts: true, variants: true } },
     },
   });
 }

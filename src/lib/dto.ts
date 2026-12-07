@@ -10,6 +10,8 @@ import type {
 } from "@prisma/client";
 import type { DynamicField } from "./providers/automation";
 import { publicVariantFields } from "./product-variants";
+import { isAwaitingManualDelivery, isManualWithoutProvider, manualAccountField } from "./manual-account-field";
+import { orderFieldEcho, type EchoOrderItem } from "./customer-field-echo";
 import { isProductionProviderCode } from "./providers/selection";
 import {
   TOPUP_MIN_CENTS,
@@ -61,6 +63,8 @@ export type ProductDTO = Pick<
   // Intervalo de quantidade por pedido; 1/1 = sem seletor (ver checkout-quantity.ts).
   minQuantity: number;
   maxQuantity: number;
+  // Campo de conta do produto manual sem fornecedor (exige a caixa de confirmação).
+  manualAccount?: true;
 };
 
 export type ProductVariantDTO = {
@@ -105,6 +109,10 @@ export type OrderDTO = Pick<Order, "id" | "publicToken" | "status" | "totalCents
   payment: PaymentDTO | null;
   fulfillment: FulfillmentDTO | null;
   events: Array<{ status: string; note: string; createdAt: Date }>;
+  // Pedido pago na fila de entrega manual (manual-account-field.ts).
+  awaitingManualDelivery?: true;
+  // Conta informada no checkout (eco), só junto de awaitingManualDelivery.
+  manualAccount?: string;
 };
 export type UserSessionDTO = Pick<User, "id" | "email" | "name" | "role" | "customerTier">;
 
@@ -112,6 +120,9 @@ type ProductWithCategory = Product & {
   category?: Category | null;
   brand?: Brand | null;
   providerProducts?: Array<{ active: boolean; mode: string; technicalEligibility?: string; fieldSchema?: unknown; metadata?: unknown; provider?: { active: boolean; code: string } }>;
+  // Contagem TOTAL (inclusive inativos): a página do produto só carrega os
+  // vínculos ativos/REAL, e a regra do produto manual precisa de todos.
+  _count?: { providerProducts?: number; variants?: number };
   variants?: Array<{
     id: string;
     name: string;
@@ -138,6 +149,24 @@ const publicCheckoutFields = (product: ProductWithCategory): DynamicField[] => {
   const link = product.providerProducts?.find((candidate) => candidate.active && candidate.mode === "REAL" && candidate.provider?.active && candidate.provider.code === "heartunlocks" && candidate.technicalEligibility === "READY");
   if (!Array.isArray(link?.fieldSchema)) return [];
   return (link.fieldSchema as DynamicField[]).filter((field) => field.customerVisible && field.key !== "quantity").map((field) => ({ ...field, sensitive: false }));
+};
+
+// Produto MANUAL/ON_REQUEST sem fornecedor e sem variantes: o campo de conta
+// do Admin (accountFieldLabel). Sem a contagem total de vínculos não exibe.
+const manualCheckoutFields = (product: ProductWithCategory): DynamicField[] => {
+  const providerProductCount = product._count?.providerProducts;
+  const variantCount = product._count?.variants;
+  if (typeof providerProductCount !== "number" || typeof variantCount !== "number") return [];
+  if (!isManualWithoutProvider({ deliveryType: product.deliveryType, providerProductCount, variantCount })) return [];
+  const field = manualAccountField(product.accountFieldLabel);
+  return field ? [field] : [];
+};
+
+const productCheckoutFields = (product: ProductWithCategory) => {
+  const providerFields = publicCheckoutFields(product);
+  if (providerFields.length) return { fields: providerFields, manual: false };
+  const manualFields = manualCheckoutFields(product);
+  return { fields: manualFields, manual: manualFields.length > 0 };
 };
 
 export const normalizeQrCodeImage = (encodedImage: string | null | undefined) => {
@@ -222,6 +251,7 @@ export const productDto = (
       : cheapestVariant?.premiumPlus
         ? premiumPlusPayment(balance, cheapestVariant.premiumPlus, minQuantity).method
         : undefined;
+  const checkout = productCheckoutFields(product);
   return {
     id: product.id,
     slug: product.slug,
@@ -248,7 +278,8 @@ export const productDto = (
       ? { id: product.category.id, slug: product.category.slug, name: product.category.name }
       : null,
     brand: product.brand ? { id: product.brand.id, slug: product.brand.slug, name: product.brand.name } : null,
-    checkoutFields: publicCheckoutFields(product),
+    checkoutFields: checkout.fields,
+    ...(checkout.manual ? { manualAccount: true as const } : {}),
     variants,
     minQuantity: quantityRange(product).min,
     maxQuantity: quantityRange(product).max,
@@ -303,4 +334,23 @@ export const orderDto = (order: any, options: { includeDelivery?: boolean } = {}
     }
     : null,
   events: customerVisibleEvents(order.events ?? []),
+  ...manualPendingDto(order),
 });
+
+// Fila de entrega manual: flag do estado "Pedido recebido" e a conta
+// informada, pelo mesmo eco do Admin (só providerFields = { username }).
+function manualPendingDto(order: {
+  status: string;
+  payment?: { status: string } | null;
+  fulfillment?: { provider?: string | null; delivery?: unknown } | null;
+  items?: EchoOrderItem[];
+}) {
+  if (!isAwaitingManualDelivery({
+    orderStatus: order.status,
+    paymentStatus: order.payment?.status,
+    fulfillmentProvider: order.fulfillment?.provider,
+    hasDelivery: Boolean(order.fulfillment?.delivery),
+  })) return {};
+  const account = orderFieldEcho(order.items ?? [])[0]?.value;
+  return { awaitingManualDelivery: true as const, ...(account ? { manualAccount: account } : {}) };
+}

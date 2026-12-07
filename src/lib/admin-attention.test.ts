@@ -173,3 +173,32 @@ describe("attentionSummary", () => {
     );
   });
 });
+
+describe("MANUAL_PENDING — fila de entrega manual", () => {
+  it("pago, fora de DELIVERED/CANCELLED, com entrega 'manual'", () => {
+    expect(buildAttentionWhere("MANUAL_PENDING", NOW)).toEqual({
+      AND: [
+        { status: { notIn: ["CANCELLED", "DELIVERED"] } },
+        { payment: { status: "PAID" } },
+        { fulfillment: { is: { provider: "manual" } } },
+      ],
+    });
+  });
+
+  it("STUCK não conta a fila manual (sem alerta duplicado)", () => {
+    const where = buildAttentionWhere("STUCK", NOW) as { AND: unknown[] };
+    expect(where.AND[where.AND.length - 1]).toEqual({ NOT: { fulfillment: { is: { provider: "manual" } } } });
+  });
+
+  it("rótulo e link do banner", () => {
+    expect(attentionSummary({ MANUAL_PENDING: 2 })).toEqual([
+      {
+        key: "MANUAL_PENDING",
+        count: 2,
+        label: "pedidos de entrega manual aguardando você",
+        href: "/admin/pedidos?attention=MANUAL_PENDING",
+      },
+    ]);
+    expect(parseAttentionKey("MANUAL_PENDING")).toBe("MANUAL_PENDING");
+  });
+});

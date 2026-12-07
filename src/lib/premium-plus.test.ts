@@ -93,7 +93,7 @@ describe("preço Premium Plus", () => {
       priceCents: 3000, priceVisibility: "PUBLIC", normalPriceCents: null, premiumPriceCents: 2000, premiumPlusPriceCents: 1700,
       resellerPriceCents: null, costCents: null, pricingMode: "MANUAL", manualPriceCents: 3000, suggestedPriceCents: null,
       pricingStatus: "MANUAL", pricingComputedAt: null, featured: false, sortOrder: 0, status: "DRAFT", available: true,
-      minQuantity: 1, maxQuantity: 1, acceptsSuccessWithoutText: false, categoryId: "c", brandId: null, createdAt: now, updatedAt: now,
+      minQuantity: 1, maxQuantity: 1, acceptsSuccessWithoutText: false, accountFieldLabel: null, categoryId: "c", brandId: null, createdAt: now, updatedAt: now,
       category: { id: "c", name: "C", slug: "c", active: true, createdAt: now, updatedAt: now }, brand: null,
     });
     expect(dto.premiumPlusPriceCents).toBe(1700);

@@ -269,3 +269,41 @@ describe("entrega mínima de licença na resposta de /acompanhar", () => {
     });
   });
 });
+
+describe("entrega segura — fila de entrega manual", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    attemptAutomaticGuestRecovery.mockResolvedValue(false);
+    db.deliveryAccessAttempt.count.mockResolvedValue(0);
+  });
+
+  it("o select mantém nome/tipo/marca do produto e acrescenta o rótulo (o eco não sobrescreve)", async () => {
+    db.order.findUnique.mockResolvedValue(deliveredOrderFixture);
+    await GET(request, { params: Promise.resolve({ id: "order-code" }) });
+    const select = db.order.findUnique.mock.calls[0][0].select;
+    expect(select.items.select.product).toEqual({
+      select: { name: true, type: true, brand: { select: { name: true } }, accountFieldLabel: true },
+    });
+    expect(select.items.select.providerFields).toBe(true);
+    expect(select.fulfillment.select).toEqual({ status: true, delivery: true, provider: true });
+  });
+
+  it("pedido pago na fila manual: manualPending true, sem entrega e sem eco antes da entrega", async () => {
+    db.order.findUnique.mockResolvedValue({
+      ...deliveredOrderFixture,
+      status: "PROCESSING",
+      items: [{ product: { name: "FRP", accountFieldLabel: "Usuário" }, providerFields: { username: "cliente01" }, providerProduct: null, productVariant: null }],
+      fulfillment: { status: "QUEUED", provider: "manual", delivery: null },
+    });
+    const response = await GET(request, { params: Promise.resolve({ id: "order-code" }) });
+    const body = await response.json();
+    expect(body.data).toMatchObject({ status: "PROCESSING", paymentStatus: "PAID", fulfillmentStatus: "QUEUED", manualPending: true, delivery: null });
+    expect(body.data).not.toHaveProperty("customerFields");
+  });
+
+  it("pedido entregue: sem manualPending (resposta atual inalterada)", async () => {
+    db.order.findUnique.mockResolvedValue(deliveredOrderFixture);
+    const body = await (await GET(request, { params: Promise.resolve({ id: "order-code" }) })).json();
+    expect(body.data).not.toHaveProperty("manualPending");
+  });
+});

@@ -44,6 +44,7 @@ import { TERMINAL_ORDER_STATUSES } from "@/lib/order-polling";
 import { resolveAuthenticatedCheckoutIdentity } from "@/lib/checkout-identity";
 import { debitOrderPurchase } from "@/lib/account-balance";
 import { hasBalancePaymentPermission, premiumPlusPayment, productAcceptsBalancePayment } from "@/lib/balance-payment";
+import { MANUAL_ACCOUNT_FIELD_KEY, isManualWithoutProvider, manualAccountField, validateManualAccountValue } from "@/lib/manual-account-field";
 
 export const catalogue = () =>
   prisma.product.findMany({
@@ -197,6 +198,23 @@ export async function renewPixPayment(orderId: string) {
   return getOrder(order.id);
 }
 
+// Produto MANUAL/ON_REQUEST sem fornecedor (as 4 condições de
+// isManualWithoutProvider) e com accountFieldLabel: o único campo "username",
+// aparado e validado. Qualquer outro produto sem fornecedor segue com {}.
+function manualAccountProviderFields(
+  product: { deliveryType: string; accountFieldLabel: string | null; providerProducts: unknown[]; variants: unknown[] },
+  values: Record<string, string> | undefined,
+): Record<string, string> {
+  if (!isManualWithoutProvider({
+    deliveryType: product.deliveryType,
+    providerProductCount: product.providerProducts.length,
+    variantCount: product.variants.length,
+  })) return {};
+  const field = manualAccountField(product.accountFieldLabel);
+  if (!field) return {};
+  return { [MANUAL_ACCOUNT_FIELD_KEY]: validateManualAccountValue(values?.[MANUAL_ACCOUNT_FIELD_KEY], field.label) };
+}
+
 export async function createOrder(input: {
   productId: string;
   variantId?: string;
@@ -274,7 +292,7 @@ export async function createOrder(input: {
       input.providerFields,
       quantity,
     )
-    : {};
+    : manualAccountProviderFields(product, input.providerFields);
   const viewer = authenticatedUser ? { customerTier: authenticatedUser.customerTier } : null;
   const tierPriceCents = assertCheckoutPrice(
     product,

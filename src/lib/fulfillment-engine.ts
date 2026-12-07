@@ -15,6 +15,11 @@ import { adcleanConfigured } from "@/lib/providers/adclean";
 import { ADCLEAN_LICENSE_CODE, adcleanLicenseConfigured } from "@/lib/providers/adclean-license";
 import { sendDeliveryEmail } from "@/lib/notifications/delivery-email";
 import {
+  MANUAL_DELIVERY_PROVIDER,
+  MANUAL_QUEUE_EVENT_NOTE,
+  isManualWithoutProvider,
+} from "@/lib/manual-account-field";
+import {
   buildProviderExecutionPayload,
   itemQuantity,
   classifyFulfillmentRecovery,
@@ -100,6 +105,41 @@ async function classifyPrepareConflict(
 // provider, nem quando a própria transação que criaria o Fulfillment/ProviderOrder
 // falha e sofre rollback (ex.: erro de banco durante a reserva do slot). upsert()
 // torna a escrita idempotente-segura mesmo se chamada mais de uma vez.
+// Fila de entrega manual: cria a entrega "manual" QUEUED e passa o pedido de
+// PAID a PROCESSING, com o evento visível ao cliente. Sem efeito repetido: com
+// a entrega já criada (ou criada em paralelo) só informa MANUAL_PENDING. Nunca
+// chama fornecedor nem envia e-mail; a entrega é registrada pelo Admin
+// (registerManualDelivery).
+async function queueManualDelivery(orderId: string, alreadyQueued: boolean) {
+  if (alreadyQueued) return { status: "MANUAL_PENDING" as const };
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.fulfillment.create({
+        data: {
+          orderId,
+          provider: MANUAL_DELIVERY_PROVIDER,
+          status: FulfillmentStatus.QUEUED,
+        },
+      });
+      const claim = await tx.order.updateMany({
+        where: { id: orderId, status: OrderStatus.PAID },
+        data: { status: OrderStatus.PROCESSING },
+      });
+      if (claim.count !== 1)
+        throw new FulfillmentEngineError("CONCURRENT_OR_INVALID_EXECUTION");
+      await tx.orderEvent.create({
+        data: { orderId, status: OrderStatus.PROCESSING, note: MANUAL_QUEUE_EVENT_NOTE },
+      });
+    });
+  } catch (error) {
+    // Outra chamada criou a entrega manual ao mesmo tempo (unique orderId).
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+      return { status: "MANUAL_PENDING" as const };
+    throw error;
+  }
+  return { status: "MANUAL_PENDING" as const };
+}
+
 async function recordPaidFulfillmentFailure(
   orderId: string,
   providerCode: string | undefined,
@@ -207,7 +247,10 @@ export async function executeFulfillment(
           include: {
             providerProduct: { include: { provider: true } },
             product: {
-              include: { providerProducts: { include: { provider: true } } },
+              include: {
+                providerProducts: { include: { provider: true } },
+                _count: { select: { variants: true } },
+              },
             },
           },
         },
@@ -219,6 +262,25 @@ export async function executeFulfillment(
     }),
   ]);
   if (!order) throw new FulfillmentEngineError("ORDER_NOT_FOUND");
+  // Produto MANUAL/ON_REQUEST sem fornecedor: o pedido pago entra na fila de
+  // entrega manual (PROCESSING + Fulfillment QUEUED "manual"), sem FAILED.
+  // Qualquer outro produto segue exatamente o caminho abaixo.
+  const manualItem = order.items.length === 1 ? order.items[0] : undefined;
+  if (
+    manualItem &&
+    order.payment?.status === "PAID" &&
+    order.status !== OrderStatus.DELIVERED &&
+    order.status !== OrderStatus.CANCELLED &&
+    !order.fulfillment?.delivery &&
+    isManualWithoutProvider({
+      deliveryType: manualItem.product.deliveryType,
+      providerProductCount: manualItem.product.providerProducts?.length,
+      variantCount: manualItem.product._count?.variants,
+      itemProviderProductId: manualItem.providerProductId,
+    }) &&
+    (!order.fulfillment || order.fulfillment.provider === MANUAL_DELIVERY_PROVIDER)
+  )
+    return queueManualDelivery(orderId, Boolean(order.fulfillment));
   const purchasedProviderProduct = order.items[0]?.providerProduct;
   const links = purchasedProviderProduct
     ? [purchasedProviderProduct]
@@ -651,6 +713,7 @@ export async function attemptAutomaticGuestRecovery(orderId: string): Promise<bo
         select: {
           status: true,
           delivery: true,
+          provider: true,
           updatedAt: true,
           providerOrders: {
             select: {
@@ -667,6 +730,9 @@ export async function attemptAutomaticGuestRecovery(orderId: string): Promise<bo
     },
   });
   if (!order) return false;
+  // Fila de entrega manual: nada a recuperar automaticamente; o Admin entrega.
+  if (order.fulfillment?.provider === MANUAL_DELIVERY_PROVIDER && !order.fulfillment.delivery)
+    return false;
   const item = order.fulfillment?.providerOrders[0];
   // Classificador único (seção 12 da tarefa): a mesma regra que decide
   // CLEAN_RECOVERY vs RECONCILE aqui também decide no Admin (retry/route.ts)

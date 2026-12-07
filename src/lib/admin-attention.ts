@@ -2,6 +2,7 @@ import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { LICENSE_SUCCESS_MANUAL_REVIEW_NOTE } from "./unlocktool-license";
+import { MANUAL_DELIVERY_PROVIDER } from "./manual-account-field";
 
 // Alertas do Admin: TODOS derivados dos dados atuais (sem tabela, sem estado
 // de "lido/dispensado"). Quando o pedido é resolvido, deixa de casar com o
@@ -21,6 +22,7 @@ export const ATTENTION_KEYS = [
   "STUCK",
   "MANUAL_REVIEW",
   "PROVIDER_REJECTED",
+  "MANUAL_PENDING",
 ] as const;
 export type AttentionKey = (typeof ATTENTION_KEYS)[number];
 
@@ -38,6 +40,12 @@ const notCancelledOrDelivered: Prisma.OrderWhereInput = {
 };
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+
+// Fila de entrega manual (fulfillment-engine.ts): entrega "manual" num pedido
+// ainda não entregue. Tem alerta próprio e fica fora do STUCK.
+const manualQueue: Prisma.OrderWhereInput = {
+  fulfillment: { is: { provider: MANUAL_DELIVERY_PROVIDER } },
+};
 
 const licenseItem: Prisma.OrderWhereInput = {
   items: { some: { product: { brand: { name: "UnlockTool" }, type: "LICENSE" } } },
@@ -79,6 +87,7 @@ export const attentionWhere = {
           },
         ],
       },
+      { NOT: manualQueue },
     ],
   }),
   MANUAL_REVIEW: (now: Date = new Date()): Prisma.OrderWhereInput => ({
@@ -111,6 +120,9 @@ export const attentionWhere = {
       },
     ],
   }),
+  MANUAL_PENDING: (): Prisma.OrderWhereInput => ({
+    AND: [notCancelledOrDelivered, { payment: { status: "PAID" } }, manualQueue],
+  }),
 } satisfies Record<AttentionKey, (now?: Date) => Prisma.OrderWhereInput>;
 
 export const buildAttentionWhere = (key: AttentionKey, now: Date = new Date()) =>
@@ -118,7 +130,7 @@ export const buildAttentionWhere = (key: AttentionKey, now: Date = new Date()) =
 
 export type AttentionCounts = Record<AttentionKey, number>;
 
-// React.cache: dedupa dentro do mesmo request (layout + dashboard). As seis
+// React.cache: dedupa dentro do mesmo request (layout + dashboard). As
 // contagens rodam em paralelo.
 export const getAttentionCounts = cache(async (): Promise<AttentionCounts> => {
   const now = new Date();
@@ -136,6 +148,7 @@ export const ATTENTION_LABELS: Record<AttentionKey, string> = {
   MANUAL_REVIEW: "licenças entregues sem retorno do fornecedor: conferir no painel do fornecedor",
   PROVIDER_REJECTED:
     "rejeitados pelo fornecedor: confira o saldo e os dados no painel do HeartUnlocks",
+  MANUAL_PENDING: "pedidos de entrega manual aguardando você",
 };
 
 export type AttentionAlert = { key: AttentionKey; count: number; label: string; href: string };
