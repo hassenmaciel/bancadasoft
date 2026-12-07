@@ -13,7 +13,7 @@ import { session } from "@/lib/auth";
 import { buildCheckoutIdentitySummary } from "@/lib/checkout-identity";
 import { isUnlockToolLicense } from "@/lib/unlocktool-license";
 import { balancePaymentOption } from "@/lib/balance-payment";
-import { BALANCE_TOPUP_BLOCKED_MESSAGE, PIX_PRICE_UNAVAILABLE_MESSAGE } from "@/lib/commercial-pricing";
+import { BALANCE_TOPUP_BLOCKED_MESSAGE, PIX_PRICE_UNAVAILABLE_MESSAGE, PREMIUM_PLUS_HINT_HREF, PREMIUM_PLUS_HINT_LINK_TEXT, premiumPlusHint, premiumPlusHintPrices, premiumPlusHintText } from "@/lib/commercial-pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -84,6 +84,14 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   // PREMIUM_PLUS sem saldo que cubra e sem preço Premium/Técnico ativo: não há
   // como comprar (PIX recusado no servidor) — aviso em vez de preço.
   const premiumPlusNoPrice = dto.priceVisible && displayPrice === null && dto.priceTier === "PREMIUM_PLUS";
+  // Linha informativa "Preço Premium Plus" (só exibição; o preço acima não
+  // muda). Calculada aqui e só com conta logada: visitante não recebe nada.
+  // Só as variantes exibidas entram; com variantes, a linha fica no checkout.
+  const shownVariantIds = new Set(dto.variants.map((variant) => variant.id));
+  const premiumPlusHintData = account && dto.priceVisible
+    ? premiumPlusHintPrices(account, found, (found.variants ?? []).filter((variant) => shownVariantIds.has(variant.id)))
+    : null;
+  const pagePremiumPlusHint = !topup && !dto.variants.length ? premiumPlusHint(premiumPlusHintData?.productCents, displayPrice) : null;
   const tierLabel =
     dto.priceTier === "PREMIUM_PLUS" ? (dto.priceMode === "balance" ? "Preço Premium Plus · " : "")
       : dto.priceTier === "PREMIUM" ? "Preço Premium · " : "";
@@ -94,8 +102,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         {unlockTool&&<ul className="product-guidance"><li>Produto digital com acesso temporário por 6 horas.</li><li>Liberação automática após a confirmação do pagamento e do fornecedor.</li><li>As credenciais ficam disponíveis com segurança em Meus Pedidos.</li><li>Não compartilhe as credenciais de acesso.</li></ul>}
         {dto.duration&&<div className="detail-line"><b>Modalidade</b><span>{dto.duration}</span></div>}
         <div className="detail-line"><b>Entrega</b><span>{dto.deliveryType==="ON_REQUEST"?"Sob consulta":dto.deliveryType==="AUTOMATIC"?"Automática":dto.deliveryType==="IMMEDIATE"?"Imediata":"Manual"}{dto.deliveryEstimate?` · ${dto.deliveryEstimate}`:""}</span></div>
-        {topupBlocked ? <p className="notice balance-disabled" role="status">{BALANCE_TOPUP_BLOCKED_MESSAGE}</p> : <><div className="detail-availability">✓ Disponível para compra</div>{money ? (topup ? null : <strong className="detail-price">{dto.variants.length ? "A partir de " : ""}{tierLabel}{money}</strong>) : premiumPlusNoPrice ? <p className="product-balance-shortfall" role="status">{PIX_PRICE_UNAVAILABLE_MESSAGE} <Link href="/minha-conta/saldo">Recarregar saldo</Link></p> : <strong className="detail-price">Preço exclusivo para cadastrados</strong>}
-        {premiumPlusNoPrice ? null : dto.priceVisible && money ? <CheckoutPanel product={dto} identity={checkoutIdentity} balancePayment={balancePayment} initialVariantId={typeof requestedVariant === "string" ? requestedVariant : null}/> : <div className="login-price-gate"><p>Entre ou cadastre-se para ver o preço e contratar este serviço.</p><Link className="product-cta" href={`/login?next=${encodeURIComponent(`/produto/${dto.slug}`)}`}>Entrar</Link><Link href={`/cadastro?next=${encodeURIComponent(`/produto/${dto.slug}`)}`}>Criar conta</Link></div>}</>}
+        {topupBlocked ? <p className="notice balance-disabled" role="status">{BALANCE_TOPUP_BLOCKED_MESSAGE}</p> : <><div className="detail-availability">✓ Disponível para compra</div>{money ? (topup ? null : <><strong className="detail-price">{dto.variants.length ? "A partir de " : ""}{tierLabel}{money}</strong>{pagePremiumPlusHint !== null && <p className="premium-plus-hint">{premiumPlusHintText(pagePremiumPlusHint)} <Link href={PREMIUM_PLUS_HINT_HREF}>{PREMIUM_PLUS_HINT_LINK_TEXT}</Link></p>}</>) : premiumPlusNoPrice ? <p className="product-balance-shortfall" role="status">{PIX_PRICE_UNAVAILABLE_MESSAGE} <Link href="/minha-conta/saldo">Recarregar saldo</Link></p> : <strong className="detail-price">Preço exclusivo para cadastrados</strong>}
+        {premiumPlusNoPrice ? null : dto.priceVisible && money ? <CheckoutPanel product={dto} identity={checkoutIdentity} balancePayment={balancePayment} {...(premiumPlusHintData ? { premiumPlusHint: premiumPlusHintData } : {})} initialVariantId={typeof requestedVariant === "string" ? requestedVariant : null}/> : <div className="login-price-gate"><p>Entre ou cadastre-se para ver o preço e contratar este serviço.</p><Link className="product-cta" href={`/login?next=${encodeURIComponent(`/produto/${dto.slug}`)}`}>Entrar</Link><Link href={`/cadastro?next=${encodeURIComponent(`/produto/${dto.slug}`)}`}>Criar conta</Link></div>}</>}
         {dto.downloadUrl && <a className="product-cta product-download-link" href={dto.downloadUrl} target="_blank" rel="noopener noreferrer">{dto.downloadLabel || "Baixar ferramenta"}</a>}
         <small className="checkout-note">Pagamento processado em ambiente seguro. Confira as condições exibidas antes de concluir.</small>
       </div>

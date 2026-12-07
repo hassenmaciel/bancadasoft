@@ -892,3 +892,12 @@ body:has(.checkout-modal)::before {
 .checkout-payment-methods--single {
   grid-template-columns: 1fr;
 }
+.checkout-premium-plus-hint {
+  margin: 8px 0 0;
+  color: #657994;
+  font-size: 11px;
+}
+.checkout-premium-plus-hint a {
+  color: #0878f9;
+  font-weight: 700;
+}
