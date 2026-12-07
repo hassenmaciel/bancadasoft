@@ -29,7 +29,7 @@ import {
 import { providerFieldPresentation } from "@/lib/provider-field-presentation";
 import ManualAccountConfirmation from "@/components/manual-account-confirmation";
 import ManualPendingState from "@/components/manual-pending-state";
-import { MANUAL_ACCOUNT_FIELD_KEY, canSubmitManualAccount } from "@/lib/manual-account-field";
+import { MANUAL_ACCOUNT_FIELD_KEY, MANUAL_GUEST_TRACKING_TEXT, canSubmitManualAccount } from "@/lib/manual-account-field";
 import PixPayment from "@/components/pix-payment";
 import NewPurchaseButton from "@/components/new-purchase-button";
 import { PIX_CANCEL_REVIEW_MESSAGE, clearStoredCheckout, showNewPurchaseButton } from "@/lib/new-purchase";
@@ -114,6 +114,8 @@ export default function CheckoutPanel({
   );
   // Cliente logado nunca vê entrega antiga reabrir aqui (tem "Meus pedidos").
   const viewerLoggedIn = identity !== null;
+  // Produto MANUAL/ON_REQUEST sem fornecedor: textos de entrega manual no resumo.
+  const manualDelivery = product.manualDelivery === true;
   const paid = order?.payment?.status === "PAID";
   const delivered = order?.status === "DELIVERED" && !!delivery;
   // PARTE 5: pequena janela em que o pedido já está DELIVERED no backend mas
@@ -1087,10 +1089,10 @@ export default function CheckoutPanel({
                 )}
               </div>
               <span className="summary-type">
-                {summaryBadge(licenseMode, product.type)}
+                {summaryBadge(licenseMode, product.type, manualDelivery)}
               </span>
               <h3>{product.name}</h3>
-              {licenseMode ? (
+              {licenseMode || manualDelivery ? (
                 (product.duration ?? product.deliveryEstimate) && (
                   <p>{product.duration ?? product.deliveryEstimate}</p>
                 )
@@ -1111,14 +1113,23 @@ export default function CheckoutPanel({
                   )
                 ) : (
                   <div>
-                    <dt>Acesso temporário</dt>
+                    <dt>{manualDelivery && product.type === "CREDIT" ? "Modalidade" : "Acesso temporário"}</dt>
                     <dd>{product.duration ?? "Conforme produto"}</dd>
                   </div>
                 )}
-                <div>
-                  <dt>Entrega automática</dt>
-                  <dd>Após confirmação e liberação</dd>
-                </div>
+                {manualDelivery ? (
+                  product.deliveryEstimate?.trim() && (
+                    <div>
+                      <dt>Prazo</dt>
+                      <dd>{product.deliveryEstimate.trim()}</dd>
+                    </div>
+                  )
+                ) : (
+                  <div>
+                    <dt>Entrega automática</dt>
+                    <dd>Após confirmação e liberação</dd>
+                  </div>
+                )}
                 {quantityEnabled && (
                   <div>
                     <dt>Quantidade</dt>
@@ -1143,6 +1154,17 @@ export default function CheckoutPanel({
                       <dd>{product.deliveryEstimate}</dd>
                     </div>
                   )
+                ) : manualDelivery ? (
+                  <>
+                    <div>
+                      <dt>Entrega</dt>
+                      <dd>Manual, pela nossa equipe</dd>
+                    </div>
+                    <div>
+                      <dt>Acompanhamento</dt>
+                      <dd>{viewerLoggedIn ? "Meus pedidos" : MANUAL_GUEST_TRACKING_TEXT}</dd>
+                    </div>
+                  </>
                 ) : (
                   <div>
                     <dt>Entrega</dt>

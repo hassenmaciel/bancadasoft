@@ -17,6 +17,9 @@ export const MANUAL_DELIVERY_PROVIDER = "manual";
 export const MANUAL_QUEUE_EVENT_NOTE = "Pagamento confirmado. Pedido aguardando entrega manual pela equipe.";
 export const MANUAL_PENDING_STATE_LABEL = "Pedido recebido — entrega manual em andamento";
 export const MANUAL_PENDING_GUEST_MESSAGE = "Pagamento confirmado. Seu pedido está na fila de entrega manual.";
+// Acompanhamento do visitante no resumo do checkout. Nenhum e-mail sai antes
+// da entrega (sendDeliveryEmail só envia o pedido DELIVERED): não prometer e-mail.
+export const MANUAL_GUEST_TRACKING_TEXT = "Pela página do pedido (guarde o link)";
 
 export type ManualRuleSubject = {
   deliveryType: string;
