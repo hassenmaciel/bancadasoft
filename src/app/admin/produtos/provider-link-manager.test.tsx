@@ -15,7 +15,7 @@ const base = adminProductDto({
   priceCents: 4500, priceVisibility: "PUBLIC", normalPriceCents: 4500, premiumPriceCents: null, premiumPlusPriceCents: null, resellerPriceCents: null,
   costCents: null, pricingMode: "MANUAL", manualPriceCents: 4500, suggestedPriceCents: null, pricingStatus: "MANUAL",
   pricingComputedAt: null, featured: false, sortOrder: 0, status: "PAUSED", available: true,
-  minQuantity: 1, maxQuantity: 1, acceptsSuccessWithoutText: false,
+  minQuantity: 1, maxQuantity: 1, acceptsSuccessWithoutText: false, accountFieldLabel: null,
   categoryId: category.id, brandId: null, createdAt: now, updatedAt: now, category, brand: null,
 });
 const link = {

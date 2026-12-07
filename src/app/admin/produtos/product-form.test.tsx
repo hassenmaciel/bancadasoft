@@ -16,7 +16,7 @@ const source = (resellerPriceCents: number | null) => ({
   priceCents: 2000, priceVisibility: "LOGIN_REQUIRED" as const, normalPriceCents: 2000, premiumPriceCents: 1000, premiumPlusPriceCents: null, resellerPriceCents,
   costCents: null, pricingMode: "MANUAL" as const, manualPriceCents: 2000, suggestedPriceCents: null, pricingStatus: "MANUAL" as const,
   pricingComputedAt: null, featured: false, sortOrder: 0, status: "DRAFT" as const, available: false,
-  minQuantity: 1, maxQuantity: 1, acceptsSuccessWithoutText: false,
+  minQuantity: 1, maxQuantity: 1, acceptsSuccessWithoutText: false, accountFieldLabel: null,
   categoryId: category.id, brandId: null, createdAt: now, updatedAt: now, category, brand: null,
 });
 const resellerInput = (html: string) => html.match(/Preço de revenda \(R\$\)<input[^>]*>/)?.[0] ?? "";
@@ -128,5 +128,33 @@ describe("Quantidade por pedido e confirmação sem texto no formulário de prod
 
   it("schema recusa acceptsSuccessWithoutText não booleano", () => {
     expect(productInputSchema.safeParse({ ...payload(null), acceptsSuccessWithoutText: "on" }).success).toBe(false);
+  });
+});
+
+describe("Campo de conta no checkout (produto manual)", () => {
+  const field = (html: string) => html.match(/<input[^>]*name="accountFieldLabel"[^>]*>/)?.[0] ?? "";
+
+  it("formulário mostra o campo opcional, a ajuda e o valor salvo", () => {
+    const empty = renderToStaticMarkup(<ProductForm product={adminProductDto(source(null))} categories={[category]} brands={[]} />);
+    expect(empty).toContain("Campo de conta no checkout (opcional)");
+    expect(empty).toContain("Só vale para entrega Manual/Sob consulta sem produto do fornecedor");
+    expect(field(empty)).toContain('value=""');
+    expect(field(empty)).not.toContain("required");
+    const filled = renderToStaticMarkup(
+      <ProductForm product={adminProductDto({ ...source(null), accountFieldLabel: "Usuário da conta no FRP Unlock Tool" })} categories={[category]} brands={[]} />,
+    );
+    expect(field(filled)).toContain('value="Usuário da conta no FRP Unlock Tool"');
+  });
+
+  it("schema: apara, vazio vira null, ausente não altera, mais de 80 caracteres recusa", () => {
+    const parse = (extra: Record<string, unknown>) => productInputSchema.safeParse({ ...payload(null), ...extra });
+    const trimmed = parse({ accountFieldLabel: "  Usuário da conta  " });
+    expect(trimmed.success && trimmed.data.accountFieldLabel).toBe("Usuário da conta");
+    const empty = parse({ accountFieldLabel: "   " });
+    expect(empty.success && empty.data.accountFieldLabel).toBeNull();
+    const absent = parse({});
+    expect(absent.success && absent.data.accountFieldLabel).toBeUndefined();
+    expect(parse({ accountFieldLabel: "a".repeat(81) }).success).toBe(false);
+    expect(adminProductDto(source(null)).accountFieldLabel).toBeNull();
   });
 });

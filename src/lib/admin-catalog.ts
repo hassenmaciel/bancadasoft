@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isProductionProviderCode } from "./providers/selection";
 import { HEARTUNLOCKS_MAX_ORDER_QUANTITY } from "./providers/heartunlocks";
 import type { PricingResult } from "./pricing";
+import { MANUAL_ACCOUNT_LABEL_MAX_LENGTH } from "./manual-account-field";
 
 // Quantidade por pedido: opcional e SEM default, para um PUT que não envie os
 // campos não alterar o produto (ex.: Phoenix 5/100). Teto = limite do Heart.
@@ -62,6 +63,10 @@ export const productInputSchema = z.object({
   minQuantity: orderQuantity.optional(),
   maxQuantity: orderQuantity.optional(),
   acceptsSuccessWithoutText: z.boolean().optional(),
+  // Campo de conta no checkout (manual-account-field.ts). Ausente = não altera;
+  // vazio = remove o campo (null).
+  accountFieldLabel: z.string().trim().max(MANUAL_ACCOUNT_LABEL_MAX_LENGTH, "Use no máximo 80 caracteres no campo de conta.").nullable().optional()
+    .transform((value) => value === undefined ? undefined : value || null),
 }).transform((value) => ({
   ...value,
   manualPriceCents: value.pricingMode === PricingMode.MANUAL ? value.manualPriceCents ?? value.priceCents : null,
@@ -125,7 +130,7 @@ export type AdminVariantDTO = {
   };
 };
 
-export type AdminProductDTO = Pick<Product, "id" | "slug" | "name" | "description" | "longDescription" | "type" | "deliveryType" | "deliveryEstimate" | "searchTerms" | "duration" | "priceCents" | "priceVisibility" | "normalPriceCents" | "premiumPriceCents" | "premiumPlusPriceCents" | "resellerPriceCents" | "costCents" | "pricingMode" | "manualPriceCents" | "suggestedPriceCents" | "pricingStatus" | "featured" | "sortOrder" | "status" | "available" | "imageUrl" | "downloadUrl" | "downloadLabel" | "minQuantity" | "maxQuantity" | "acceptsSuccessWithoutText"> & {
+export type AdminProductDTO = Pick<Product, "id" | "slug" | "name" | "description" | "longDescription" | "type" | "deliveryType" | "deliveryEstimate" | "searchTerms" | "duration" | "priceCents" | "priceVisibility" | "normalPriceCents" | "premiumPriceCents" | "premiumPlusPriceCents" | "resellerPriceCents" | "costCents" | "pricingMode" | "manualPriceCents" | "suggestedPriceCents" | "pricingStatus" | "featured" | "sortOrder" | "status" | "available" | "imageUrl" | "downloadUrl" | "downloadLabel" | "minQuantity" | "maxQuantity" | "acceptsSuccessWithoutText" | "accountFieldLabel"> & {
   category: Pick<Category, "id" | "name" | "slug">;
   brand: Pick<Brand, "id" | "name" | "slug"> | null;
   updatedAt: string;
@@ -157,6 +162,7 @@ export const adminProductDto = (product: AdminProductSource, pricing: PricingRes
   downloadUrl: product.downloadUrl, downloadLabel: product.downloadLabel,
   minQuantity: product.minQuantity, maxQuantity: product.maxQuantity,
   acceptsSuccessWithoutText: product.acceptsSuccessWithoutText,
+  accountFieldLabel: product.accountFieldLabel ?? null,
   category: { id: product.category.id, name: product.category.name, slug: product.category.slug },
   brand: product.brand ? { id: product.brand.id, name: product.brand.name, slug: product.brand.slug } : null,
   updatedAt: product.updatedAt.toISOString(),

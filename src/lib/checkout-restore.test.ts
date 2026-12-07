@@ -110,3 +110,23 @@ describe("restoreNow", () => {
     expect(now).toBeGreaterThanOrEqual(before);
   });
 });
+
+describe("shouldRestoreOrder — fila de entrega manual", () => {
+  const manual = (): OrderDTO => ({
+    ...order("PROCESSING", "PAID"),
+    fulfillment: { status: "QUEUED" },
+    awaitingManualDelivery: true,
+  });
+
+  it("pago aguardando entrega manual restaura (logado ou visitante)", () => {
+    expect(decide(manual(), null, true)).toBe("restore");
+    expect(decide(manual(), null, false)).toBe("restore");
+  });
+
+  it("depois da entrega manual segue a regra atual: logado esquece, visitante só na janela", () => {
+    const delivered = { ...order("DELIVERED", "PAID"), fulfillment: { status: "FULFILLED" as const } };
+    expect(decide(delivered, minutesAgo(5), true)).toBe("forget");
+    expect(decide(delivered, minutesAgo(5), false)).toBe("restore");
+    expect(decide(delivered, minutesAgo(GUEST_DELIVERED_RESTORE_MINUTES + 1), false)).toBe("forget");
+  });
+});

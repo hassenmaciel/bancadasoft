@@ -201,3 +201,24 @@ describe("sweep — exclusão de pedidos HeartUnlocks já enviados ao provider",
     expect(ids).toEqual(["new-order"]);
   });
 });
+
+describe("GET /api/internal/fulfillment-recovery — fila de entrega manual", () => {
+  beforeEach(() => {
+    db.order.findMany.mockReset();
+    attemptAutomaticGuestRecovery.mockReset();
+    process.env.CRON_SECRET = "correct-secret-value-32-chars-ok";
+  });
+  afterEach(() => {
+    delete process.env.CRON_SECRET;
+  });
+
+  it("candidatos excluem entrega 'manual' sem mudar os demais filtros", async () => {
+    db.order.findMany.mockResolvedValue([]);
+    await GET(req("Bearer correct-secret-value-32-chars-ok"));
+    const args = db.order.findMany.mock.calls[0][0];
+    expect(args.where.AND).toEqual([{ NOT: { fulfillment: { is: { provider: "manual" } } } }]);
+    expect(args.where.payment).toEqual({ status: "PAID" });
+    expect(args.where.status).toEqual({ notIn: ["DELIVERED", "CANCELLED"] });
+    expect(JSON.stringify(args.where.NOT)).toContain("heartunlocks");
+  });
+});

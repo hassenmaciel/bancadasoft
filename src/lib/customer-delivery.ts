@@ -1,4 +1,5 @@
 import type { DeliveryDTO } from "./dto";
+import { MANUAL_PENDING_STATE_LABEL } from "./manual-account-field";
 
 const deliveryTypes = new Set<NonNullable<DeliveryDTO["deliveryType"]>>([
   "CREDENTIALS",
@@ -71,8 +72,10 @@ export function customerOrderState(
   order: string,
   payment?: string,
   fulfillment?: string,
+  manualPending = false,
 ) {
   if (order === "DELIVERED") return "Acesso liberado";
+  if (manualPending) return MANUAL_PENDING_STATE_LABEL;
   if (order === "FAILED" || fulfillment === "FAILED")
     return "Falha — requer atenção";
   if (fulfillment === "PROCESSING" || order === "PROCESSING")

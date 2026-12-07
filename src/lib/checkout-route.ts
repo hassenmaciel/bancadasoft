@@ -4,6 +4,7 @@ import { orderDto } from "./dto";
 import { AsaasClientError } from "./payments/asaas-client";
 import { IncompleteCheckoutIdentityError } from "./checkout-identity";
 import { CheckoutQuantityError } from "./checkout-quantity";
+import { ManualAccountFieldError, manualAccountErrorMessage } from "./manual-account-field";
 import { BALANCE_TOPUP_BLOCKED_MESSAGE, INVALID_TOPUP_AMOUNT_MESSAGE, PIX_PRICE_UNAVAILABLE_MESSAGE } from "./commercial-pricing";
 
 type CreateOrder = (
@@ -110,6 +111,11 @@ export async function handleCheckoutRequest(
           error: `Quantidade inválida: escolha de ${error.min} a ${error.max}.`,
           code: "INVALID_QUANTITY",
         },
+        { status: 400 },
+      );
+    if (error instanceof ManualAccountFieldError)
+      return NextResponse.json(
+        { ok: false, error: manualAccountErrorMessage(error.label), code: "INVALID_ACCOUNT_FIELD" },
         { status: 400 },
       );
     if (error instanceof Error && error.message === "INVALID_CUSTOMER_DATA")

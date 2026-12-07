@@ -307,6 +307,9 @@ model Product {
   maxQuantity         Int               @default(1)
   // Callback "success" sem retorno textual vale como entrega (ex.: créditos).
   acceptsSuccessWithoutText Boolean     @default(false)
+  // Rótulo do campo de conta (chave "username") no checkout de produto
+  // MANUAL/ON_REQUEST sem fornecedor; null = sem campo (manual-account-field.ts).
+  accountFieldLabel   String?
   categoryId          String
   category            Category          @relation(fields: [categoryId], references: [id])
   brandId             String?

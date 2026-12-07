@@ -440,3 +440,20 @@ describe("registerManualDelivery — concorrência", () => {
     await expectCode(registerManualDelivery(input, db.client), "CONCURRENT_MANUAL_DELIVERY");
   });
 });
+
+describe("registerManualDelivery — pedido na fila de entrega manual (produto manual sem fornecedor)", () => {
+  it("PROCESSING + entrega QUEUED 'manual' → DELIVERED + FULFILLED com a Delivery fixa", async () => {
+    const db = fakeDb({
+      status: "PROCESSING",
+      payment: { status: "PAID" },
+      fulfillment: { id: "ful-m", status: "QUEUED", delivery: null, provider: "manual" },
+      providerOrders: [],
+    });
+    await expect(registerManualDelivery(input, db.client)).resolves.toEqual({ status: "DELIVERED" });
+    expect(db.state.order?.status).toBe("DELIVERED");
+    expect(db.state.order?.fulfillment).toMatchObject({ status: "FULFILLED", delivery: MANUAL_DELIVERY_PAYLOAD, provider: "manual" });
+    expect(db.tx.order.updateMany).toHaveBeenCalledWith({ where: { id: "order-1", status: "PROCESSING" }, data: { status: "DELIVERED" } });
+    expect(db.tx.fulfillment.create).not.toHaveBeenCalled();
+    expect(external.sendDeliveryEmail).not.toHaveBeenCalled();
+  });
+});

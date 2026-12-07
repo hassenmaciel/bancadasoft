@@ -4,6 +4,8 @@
 // (ex.: "ECID", "Serial ", "Serial Number"), não sob a key normalizada, então
 // o cruzamento é sempre feito pelo fieldSchema do ProviderProduct comprado.
 // Só entram campos customerVisible e não sensíveis; quantity nunca entra.
+import { MANUAL_ACCOUNT_FALLBACK_LABEL, MANUAL_ACCOUNT_FIELD_KEY, manualAccountField } from "./manual-account-field";
+
 export type CustomerFieldEcho = { key: string; label: string; value: string };
 
 type SchemaHolder = { fieldSchema?: unknown } | null | undefined;
@@ -11,6 +13,10 @@ export type EchoOrderItem = {
   providerFields?: unknown;
   providerProduct?: SchemaHolder;
   productVariant?: { providerProduct?: SchemaHolder } | null;
+  // Produto manual sem fornecedor: o rótulo vem do produto (accountFieldLabel).
+  // Selecionado à parte em cada rota, nunca dentro de orderItemEchoSelect.
+  // Índice aberto: cada rota seleciona outros campos do produto junto.
+  product?: { accountFieldLabel?: string | null; [key: string]: unknown } | null;
 };
 
 const record = (value: unknown) =>
@@ -41,11 +47,21 @@ export function customerFieldEcho(fieldSchema: unknown, providerFields: unknown)
 
 // O ProviderProduct comprado fica em OrderItem.providerProduct; pedidos
 // antigos sem esse vínculo caem no ProviderProduct da variante.
-export const orderItemFieldEcho = (item: EchoOrderItem) =>
-  customerFieldEcho(
-    item.providerProduct?.fieldSchema ?? item.productVariant?.providerProduct?.fieldSchema,
-    item.providerFields,
-  );
+// Pedido de produto manual sem fornecedor: nenhum fieldSchema e
+// providerFields = { username } (exatamente essa chave, gravada por
+// createOrder). O rótulo atual do produto; apagado, "Conta informada".
+function manualAccountSchema(item: EchoOrderItem) {
+  const values = record(item.providerFields);
+  if (!values) return null;
+  const keys = Object.keys(values);
+  if (keys.length !== 1 || keys[0] !== MANUAL_ACCOUNT_FIELD_KEY) return null;
+  return [manualAccountField(item.product?.accountFieldLabel) ?? manualAccountField(MANUAL_ACCOUNT_FALLBACK_LABEL)];
+}
+
+export const orderItemFieldEcho = (item: EchoOrderItem) => {
+  const schema = item.providerProduct?.fieldSchema ?? item.productVariant?.providerProduct?.fieldSchema;
+  return customerFieldEcho(schema ?? manualAccountSchema(item), item.providerFields);
+};
 
 export const orderFieldEcho = (items: EchoOrderItem[]) => items.flatMap((item) => orderItemFieldEcho(item));
 

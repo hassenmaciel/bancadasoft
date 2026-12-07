@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import type { DeliveryDTO, OrderDTO, ProductDTO } from "@/lib/dto";
 import type { CustomerFieldEcho } from "@/lib/customer-field-echo";
 import { allowsQuantity, quantityPriceLabel, quantityRange } from "@/lib/checkout-quantity";
@@ -27,6 +27,9 @@ import {
   summaryBadge,
 } from "@/lib/unlocktool-license";
 import { providerFieldPresentation } from "@/lib/provider-field-presentation";
+import ManualAccountConfirmation from "@/components/manual-account-confirmation";
+import ManualPendingState from "@/components/manual-pending-state";
+import { MANUAL_ACCOUNT_FIELD_KEY, canSubmitManualAccount } from "@/lib/manual-account-field";
 import PixPayment from "@/components/pix-payment";
 import NewPurchaseButton from "@/components/new-purchase-button";
 import { PIX_CANCEL_REVIEW_MESSAGE, clearStoredCheckout, showNewPurchaseButton } from "@/lib/new-purchase";
@@ -101,6 +104,10 @@ export default function CheckoutPanel({
   const licenseMode = isUnlockToolLicense(product);
   // Conferência apenas no cliente: não é persistida nem enviada à API.
   const [accountConfirmed, setAccountConfirmed] = useState(false);
+  // Produto manual sem fornecedor: valor do campo de conta e a caixa que o
+  // confirma (desmarca sempre que o valor muda). Só no cliente.
+  const [manualAccountValue, setManualAccountValue] = useState("");
+  const [manualAccountConfirmed, setManualAccountConfirmed] = useState(false);
   const clearActiveCheckout = useCallback(
     () => clearStoredCheckout(localStorage, storageKey),
     [storageKey],
@@ -119,6 +126,14 @@ export default function CheckoutPanel({
   const failed = order ? isFailedCheckoutOrder(order) : false;
   const selectedVariant = product.variants.find((variant) => variant.id === variantId);
   const checkoutFields = selectedVariant?.checkoutFields ?? product.checkoutFields;
+  const manualAccountField = product.manualAccount && !selectedVariant
+    ? checkoutFields.find((field) => field.key === MANUAL_ACCOUNT_FIELD_KEY)
+    : undefined;
+  const manualAccountReady = canSubmitManualAccount({
+    required: Boolean(manualAccountField),
+    value: manualAccountValue,
+    confirmed: manualAccountConfirmed,
+  });
   // Seletor só para produto com maxQuantity > 1 (ex.: créditos Phoenix); o
   // intervalo é revalidado no servidor antes do PIX.
   const quantityLimits = quantityRange(product);
@@ -342,6 +357,7 @@ export default function CheckoutPanel({
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (licenseMode && !accountConfirmed) return;
+    if (!manualAccountReady) return;
     // PREMIUM_PLUS: nunca envia PIX sem preço Premium/Técnico (o servidor também recusa).
     if (pixUnavailable || (!pixAllowed && !payingWithBalance)) return;
     if (topupAmountInvalid) return;
@@ -401,6 +417,7 @@ export default function CheckoutPanel({
       if (!response.ok || !payload?.data || !payload.deliveryAccessToken)
         throw new Error(checkoutErrorMessage(response.status, payload, payingWithBalance ? "balance" : "pix"));
       setOrder(payload.data);
+      setManualAccountConfirmed(false);
       localStorage.setItem(
         storageKey,
         JSON.stringify({
@@ -830,6 +847,15 @@ export default function CheckoutPanel({
                           <input
                             id={`checkout-provider-${field.key}`}
                             name={`provider:${field.key}`}
+                            {...(manualAccountField && field.key === manualAccountField.key
+                              ? {
+                                  value: manualAccountValue,
+                                  onChange: (event: ChangeEvent<HTMLInputElement>) => {
+                                    setManualAccountValue(event.currentTarget.value);
+                                    setManualAccountConfirmed(false);
+                                  },
+                                }
+                              : {})}
                             type={field.type === "email" ? "email" : field.type === "number" || field.type === "imei" ? "text" : "text"}
                             inputMode={field.type === "number" || field.type === "imei" ? "numeric" : undefined}
                             placeholder={presentation.placeholder}
@@ -844,6 +870,14 @@ export default function CheckoutPanel({
                       </label>
                       );
                     })}
+                    {manualAccountField && (
+                      <ManualAccountConfirmation
+                        value={manualAccountValue}
+                        label={manualAccountField.label}
+                        checked={manualAccountConfirmed}
+                        onChange={setManualAccountConfirmed}
+                      />
+                    )}
                     {licenseMode && (
                       <LicenseAccountConfirmation
                         checked={accountConfirmed}
@@ -869,7 +903,7 @@ export default function CheckoutPanel({
                   )}
                   <button
                     className="checkout-submit"
-                    disabled={!canSubmitCheckout({ licenseMode, confirmed: accountConfirmed, submitting }) || balanceBlocked || pixUnavailable || topupAmountInvalid}
+                    disabled={!canSubmitCheckout({ licenseMode, confirmed: accountConfirmed, submitting }) || !manualAccountReady || balanceBlocked || pixUnavailable || topupAmountInvalid}
                     aria-busy={submitting}
                   >
                     {submitting ? (
@@ -956,6 +990,8 @@ export default function CheckoutPanel({
                         pagamento. Nossa equipe pode verificar este pedido.
                       </p>
                     </>
+                  ) : order.awaitingManualDelivery ? (
+                    <ManualPendingState account={order.manualAccount} deliveryEstimate={product.deliveryEstimate} />
                   ) : showLicenseActivationMessage({ licenseMode, paid, orderStatus: order.status }) ? (
                     <>
                       <span className="state-icon state-success">✓</span>

@@ -3,6 +3,7 @@ import { validateCronSecret } from "@/lib/cron-auth";
 import { prisma } from "@/lib/prisma";
 import { attemptAutomaticGuestRecovery, safeErrorInfo } from "@/lib/fulfillment-engine";
 import { HEARTUNLOCKS_CODE } from "@/lib/providers/heartunlocks";
+import { MANUAL_DELIVERY_PROVIDER } from "@/lib/manual-account-field";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,9 @@ export async function GET(request: Request) {
     where: {
       payment: { status: "PAID" },
       status: { notIn: ["DELIVERED", "CANCELLED"] },
+      // Fila de entrega manual: o Admin entrega; sem isso esses pedidos
+      // ocupariam o lote (os mais antigos primeiro) e travariam os automáticos.
+      AND: [{ NOT: { fulfillment: { is: { provider: MANUAL_DELIVERY_PROVIDER } } } }],
       // HeartUnlocks confirma só por callback (sem reconciliação): pedido já
       // enviado ao provider falharia com RECONCILIATION_NOT_SUPPORTED sem
       // escrever nada, ficaria no topo do lote (updatedAt asc) e o ocuparia

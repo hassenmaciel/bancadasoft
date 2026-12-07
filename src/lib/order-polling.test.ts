@@ -240,3 +240,12 @@ describe("shouldContinueGuestDeliveryPolling (/acompanhar, backup por e-mail)", 
     expect(shouldContinueGuestDeliveryPolling("PROCESSING", "PAID", false)).toBe(true);
   });
 });
+
+describe("fila de entrega manual", () => {
+  it("PAID + PROCESSING aguardando entrega manual continua consultado e não é falha", () => {
+    const manual: OrderDTO = { ...order("PROCESSING", "PAID"), fulfillment: { status: "QUEUED" }, awaitingManualDelivery: true };
+    expect(shouldPollOrder(manual)).toBe(true);
+    expect(isFailedCheckoutOrder(manual)).toBe(false);
+    expect(shouldContinueGuestDeliveryPolling("PROCESSING", "PAID", false)).toBe(true);
+  });
+});

@@ -15,7 +15,7 @@ export const adminOrderInclude = {
   },
   items: {
     include: {
-      product: { select: { id: true, name: true, slug: true } },
+      product: { select: { id: true, name: true, slug: true, accountFieldLabel: true } },
       productVariant: {
         select: { name: true, providerProduct: { select: { fieldSchema: true } } },
       },
