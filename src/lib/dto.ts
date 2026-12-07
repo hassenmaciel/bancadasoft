@@ -65,6 +65,10 @@ export type ProductDTO = Pick<
   maxQuantity: number;
   // Campo de conta do produto manual sem fornecedor (exige a caixa de confirmação).
   manualAccount?: true;
+  // Produto MANUAL/ON_REQUEST sem fornecedor e sem variantes
+  // (isManualWithoutProvider), com ou sem campo de conta: textos de entrega
+  // manual no resumo do checkout.
+  manualDelivery?: true;
 };
 
 export type ProductVariantDTO = {
@@ -153,11 +157,15 @@ const publicCheckoutFields = (product: ProductWithCategory): DynamicField[] => {
 
 // Produto MANUAL/ON_REQUEST sem fornecedor e sem variantes: o campo de conta
 // do Admin (accountFieldLabel). Sem a contagem total de vínculos não exibe.
-const manualCheckoutFields = (product: ProductWithCategory): DynamicField[] => {
+const isManualProduct = (product: ProductWithCategory) => {
   const providerProductCount = product._count?.providerProducts;
   const variantCount = product._count?.variants;
-  if (typeof providerProductCount !== "number" || typeof variantCount !== "number") return [];
-  if (!isManualWithoutProvider({ deliveryType: product.deliveryType, providerProductCount, variantCount })) return [];
+  if (typeof providerProductCount !== "number" || typeof variantCount !== "number") return false;
+  return isManualWithoutProvider({ deliveryType: product.deliveryType, providerProductCount, variantCount });
+};
+
+const manualCheckoutFields = (product: ProductWithCategory): DynamicField[] => {
+  if (!isManualProduct(product)) return [];
   const field = manualAccountField(product.accountFieldLabel);
   return field ? [field] : [];
 };
@@ -280,6 +288,7 @@ export const productDto = (
     brand: product.brand ? { id: product.brand.id, slug: product.brand.slug, name: product.brand.name } : null,
     checkoutFields: checkout.fields,
     ...(checkout.manual ? { manualAccount: true as const } : {}),
+    ...(isManualProduct(product) ? { manualDelivery: true as const } : {}),
     variants,
     minQuantity: quantityRange(product).min,
     maxQuantity: quantityRange(product).max,

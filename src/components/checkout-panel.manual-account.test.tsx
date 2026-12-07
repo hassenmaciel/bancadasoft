@@ -9,7 +9,7 @@ import CheckoutPanel from "./checkout-panel";
 import ManualAccountConfirmation from "./manual-account-confirmation";
 import ManualPendingState from "./manual-pending-state";
 import type { ProductDTO } from "@/lib/dto";
-import { manualAccountField } from "@/lib/manual-account-field";
+import { MANUAL_GUEST_TRACKING_TEXT, manualAccountField } from "@/lib/manual-account-field";
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const LABEL = "Usuário da conta no FRP Unlock Tool";
@@ -40,6 +40,43 @@ describe("checkout do produto manual com campo de conta", () => {
     expect(source).toContain("|| !manualAccountReady ||");
     expect(source).toContain("if (!manualAccountReady) return;");
     expect(source).toContain("<ManualAccountConfirmation");
+  });
+});
+
+// O resumo também fica no modal: os textos novos são conferidos no código.
+describe("resumo do checkout do produto manual", () => {
+  const summary = () => {
+    const source = panelSource();
+    return source.slice(source.indexOf('<aside className="checkout-summary">'), source.indexOf("</aside>"));
+  };
+
+  it("a flag vem só do DTO (manualDelivery)", () => {
+    expect(panelSource()).toContain("const manualDelivery = product.manualDelivery === true;");
+  });
+
+  it("etiqueta: summaryBadge recebe manualDelivery", () => {
+    expect(summary()).toContain("summaryBadge(licenseMode, product.type, manualDelivery)");
+  });
+
+  it("textos novos só sob manualDelivery; os de sempre no outro ramo", () => {
+    const body = summary();
+    expect(body).toContain('{manualDelivery && product.type === "CREDIT" ? "Modalidade" : "Acesso temporário"}');
+    const prazo = body.indexOf("{manualDelivery ? (");
+    expect(prazo).toBeGreaterThan(-1);
+    expect(body.indexOf("<dt>Prazo</dt>")).toBeGreaterThan(prazo);
+    expect(body.indexOf("<dt>Entrega automática</dt>")).toBeGreaterThan(body.indexOf("<dt>Prazo</dt>"));
+    const entrega = body.indexOf(") : manualDelivery ? (");
+    expect(entrega).toBeGreaterThan(-1);
+    expect(body.indexOf("<dd>Manual, pela nossa equipe</dd>")).toBeGreaterThan(entrega);
+    expect(body.indexOf("<dd>Na própria tela</dd>")).toBeGreaterThan(body.indexOf("<dd>Manual, pela nossa equipe</dd>"));
+    expect(body).toContain('{viewerLoggedIn ? "Meus pedidos" : MANUAL_GUEST_TRACKING_TEXT}');
+    for (const text of ["Modalidade", "<dt>Prazo</dt>", "Manual, pela nossa equipe", "Acompanhamento"]) {
+      expect(body.split(text)).toHaveLength(2);
+    }
+  });
+
+  it("visitante: não promete e-mail (nenhum e-mail sai antes da entrega)", () => {
+    expect(MANUAL_GUEST_TRACKING_TEXT).not.toMatch(/e-?mail/i);
   });
 });
 

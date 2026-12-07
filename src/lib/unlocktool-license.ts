@@ -24,8 +24,10 @@ export const canSubmitCheckout = (state: {
   submitting: boolean;
 }) => !state.submitting && (!state.licenseMode || state.confirmed);
 
-export const summaryBadge = (licenseMode: boolean, type: string) =>
-  licenseMode ? "LICENÇA" : type === "RENTAL" ? "ALUGUEL" : "FERRAMENTA";
+// manual (produto MANUAL/ON_REQUEST sem fornecedor): crédito vira "CRÉDITOS".
+// Sem o parâmetro o resultado é o de sempre (automáticos inalterados).
+export const summaryBadge = (licenseMode: boolean, type: string, manual = false) =>
+  licenseMode ? "LICENÇA" : type === "RENTAL" ? "ALUGUEL" : manual && type === "CREDIT" ? "CRÉDITOS" : "FERRAMENTA";
 
 export function licenseActivationMessage(deliveryEstimate: string | null | undefined) {
   const estimate = deliveryEstimate?.trim();

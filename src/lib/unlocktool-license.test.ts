@@ -41,6 +41,16 @@ describe("textos com gating", () => {
     expect(summaryBadge(false, "TOOL")).toBe("FERRAMENTA");
     expect(summaryBadge(false, "LICENSE")).toBe("FERRAMENTA");
   });
+  it("selo do produto manual: CRÉDITOS só para CREDIT manual", () => {
+    expect(summaryBadge(false, "CREDIT", true)).toBe("CRÉDITOS");
+    // Créditos automáticos (Phoenix, Moto M) continuam como hoje.
+    expect(summaryBadge(false, "CREDIT")).toBe("FERRAMENTA");
+    expect(summaryBadge(false, "CREDIT", false)).toBe("FERRAMENTA");
+    // Demais manuais: a etiqueta atual.
+    expect(summaryBadge(false, "TOOL", true)).toBe("FERRAMENTA");
+    expect(summaryBadge(false, "RENTAL", true)).toBe("ALUGUEL");
+    expect(summaryBadge(true, "CREDIT", true)).toBe("LICENÇA");
+  });
   it("mensagem pós-pagamento com e sem prazo", () => {
     expect(licenseActivationMessage("24 horas")).toBe(
       "Pagamento confirmado. Sua licença está sendo ativada. Prazo: 24 horas. Você receberá por e-mail e pode fechar esta página.",

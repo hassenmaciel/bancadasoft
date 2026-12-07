@@ -64,6 +64,23 @@ describe("productDto — campo de conta do produto manual", () => {
   });
 });
 
+describe("productDto — flag manualDelivery (resumo do checkout)", () => {
+  it("manual sem vínculos: flag ligada, com ou sem rótulo do campo de conta", () => {
+    expect(productDto({ ...product, ...noLinks }).manualDelivery).toBe(true);
+    expect(productDto({ ...product, accountFieldLabel: null, ...noLinks }).manualDelivery).toBe(true);
+    expect(productDto({ ...product, deliveryType: DeliveryType.ON_REQUEST, ...noLinks }).manualDelivery).toBe(true);
+  });
+
+  it("com fornecedor (ativo ou inativo), com variante, automático ou sem contagem: sem flag", () => {
+    expect(productDto({ ...product, providerProducts: [heartLink], _count: { providerProducts: 1, variants: 0 } })).not.toHaveProperty("manualDelivery");
+    expect(productDto({ ...product, providerProducts: [], _count: { providerProducts: 1, variants: 0 } })).not.toHaveProperty("manualDelivery");
+    expect(productDto({ ...product, _count: { providerProducts: 0, variants: 1 } })).not.toHaveProperty("manualDelivery");
+    expect(productDto({ ...product, deliveryType: DeliveryType.AUTOMATIC, ...noLinks })).not.toHaveProperty("manualDelivery");
+    expect(productDto({ ...product, deliveryType: DeliveryType.IMMEDIATE, ...noLinks })).not.toHaveProperty("manualDelivery");
+    expect(productDto({ ...product })).not.toHaveProperty("manualDelivery");
+  });
+});
+
 describe("orderDto — fila de entrega manual", () => {
   const order = (overrides: Record<string, unknown> = {}) => ({
     id: "o1", publicToken: "tok", status: "PROCESSING", totalCents: 3500, createdAt: now,
