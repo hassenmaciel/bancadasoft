@@ -31,6 +31,7 @@ import ManualAccountConfirmation from "@/components/manual-account-confirmation"
 import ManualPendingState from "@/components/manual-pending-state";
 import { MANUAL_ACCOUNT_FIELD_KEY, MANUAL_GUEST_TRACKING_TEXT, canSubmitManualAccount } from "@/lib/manual-account-field";
 import PixPayment from "@/components/pix-payment";
+import PremiumPlusHint from "@/components/premium-plus-hint";
 import NewPurchaseButton from "@/components/new-purchase-button";
 import { PIX_CANCEL_REVIEW_MESSAGE, clearStoredCheckout, showNewPurchaseButton } from "@/lib/new-purchase";
 import {
@@ -46,14 +47,11 @@ import { balanceShortfallCents, premiumPlusPayment, type BalancePaymentOption } 
 import {
   INVALID_TOPUP_AMOUNT_MESSAGE,
   PIX_PRICE_UNAVAILABLE_MESSAGE,
-  PREMIUM_PLUS_HINT_HREF,
-  PREMIUM_PLUS_HINT_LINK_TEXT,
   TOPUP_FREE_MAX_CENTS,
   type PremiumPlusHintPrices,
   TOPUP_MIN_CENTS,
   parseTopupAmountInput,
   premiumPlusHint,
-  premiumPlusHintText,
   validTopupAmountCents,
 } from "@/lib/commercial-pricing";
 
@@ -711,10 +709,7 @@ export default function CheckoutPanel({
                     </fieldset>
                   )}
                   {premiumPlusHintCents !== null && (
-                    <p className="checkout-premium-plus-hint">
-                      {premiumPlusHintText(premiumPlusHintCents)}{" "}
-                      <Link href={PREMIUM_PLUS_HINT_HREF}>{PREMIUM_PLUS_HINT_LINK_TEXT}</Link>
-                    </p>
+                    <PremiumPlusHint className="checkout-premium-plus-hint" cents={premiumPlusHintCents} />
                   )}
                   <div className="checkout-fields">
                     {product.variants.length > 0 && !lockedVariantId && (
