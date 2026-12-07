@@ -52,6 +52,57 @@ export function premiumPlusPriceWarning(source: TieredPriceSource) {
   return "Atenção: preço Premium Plus maior que o Premium.";
 }
 
+// Linha informativa "Preço Premium Plus" para quem NÃO paga esse preço agora.
+// Só exibição: nada aqui entra em preço cobrado, DTO ou checkout do servidor.
+export const PREMIUM_PLUS_HINT_LABEL = "Preço Premium Plus:";
+export const PREMIUM_PLUS_HINT_LINK_TEXT = "Recarregar saldo";
+export const PREMIUM_PLUS_HINT_HREF = "/minha-conta/saldo";
+
+// Texto exato da linha, por unidade: "Preço Premium Plus: R$ 6,50".
+export function premiumPlusHintText(cents: number) {
+  const value = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+  return `${PREMIUM_PLUS_HINT_LABEL} ${value}`;
+}
+
+// Preços Premium Plus EXPLÍCITOS (sem a queda para Premium/Técnico) do produto
+// sem variante e de cada variante exibida, por id.
+export type PremiumPlusHintPrices = { productCents: number | null; variants: Record<string, number> };
+
+// Quem pode receber a linha: conta logada, sem recarga bloqueada (não pode
+// virar Premium Plus), em produto que não é recarga. Visitante: nunca.
+export function premiumPlusHintVisible(
+  account: { balanceTopupBlocked: boolean } | null | undefined,
+  productType: string,
+) {
+  return Boolean(account) && account!.balanceTopupBlocked !== true && productType !== "BALANCE_TOPUP";
+}
+
+// Dados enviados ao client; null = nada (visitante, bloqueado, recarga ou
+// nenhum preço Premium Plus explícito).
+export function premiumPlusHintPrices(
+  account: { balanceTopupBlocked: boolean } | null | undefined,
+  product: TieredPriceSource & { type: string },
+  variants: Array<TieredPriceSource & { id: string }> = [],
+): PremiumPlusHintPrices | null {
+  if (!premiumPlusHintVisible(account, product.type)) return null;
+  const variantPrices: Record<string, number> = {};
+  for (const variant of variants) {
+    const cents = positive(variant.premiumPlusPriceCents);
+    if (cents !== null) variantPrices[variant.id] = cents;
+  }
+  const productCents = variants.length ? null : positive(product.premiumPlusPriceCents);
+  if (productCents === null && !Object.keys(variantPrices).length) return null;
+  return { productCents, variants: variantPrices };
+}
+
+// Valor da linha: o Premium Plus só quando é menor que o preço unitário que o
+// cliente pagaria agora. Igual ou maior (inclusive quem já paga o Plus): null.
+export function premiumPlusHint(plusCents: number | null | undefined, currentUnitCents: number | null | undefined) {
+  const plus = positive(plusCents);
+  const current = positive(currentUnitCents);
+  return plus !== null && current !== null && plus < current ? plus : null;
+}
+
 export function resolveVisiblePrice(
   source: TieredPriceSource & { priceVisibility: PriceVisibilityValue },
   viewer: PriceViewer,

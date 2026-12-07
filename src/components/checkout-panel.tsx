@@ -46,9 +46,14 @@ import { balanceShortfallCents, premiumPlusPayment, type BalancePaymentOption } 
 import {
   INVALID_TOPUP_AMOUNT_MESSAGE,
   PIX_PRICE_UNAVAILABLE_MESSAGE,
+  PREMIUM_PLUS_HINT_HREF,
+  PREMIUM_PLUS_HINT_LINK_TEXT,
   TOPUP_FREE_MAX_CENTS,
+  type PremiumPlusHintPrices,
   TOPUP_MIN_CENTS,
   parseTopupAmountInput,
+  premiumPlusHint,
+  premiumPlusHintText,
   validTopupAmountCents,
 } from "@/lib/commercial-pricing";
 
@@ -62,6 +67,7 @@ export default function CheckoutPanel({
   identity = null,
   balancePayment = null,
   initialVariantId = null,
+  premiumPlusHint: premiumPlusHintPricesProp = null,
 }: {
   product: ProductDTO;
   identity?: CheckoutIdentitySummary | null;
@@ -69,6 +75,9 @@ export default function CheckoutPanel({
   // produto (decidido no servidor, ver src/lib/balance-payment.ts).
   balancePayment?: BalancePaymentOption | null;
   initialVariantId?: string | null;
+  // Só exibição: preços Premium Plus explícitos para a linha informativa,
+  // enviados pelo servidor só a cliente logado (ver premiumPlusHintPrices).
+  premiumPlusHint?: PremiumPlusHintPrices | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -171,6 +180,16 @@ export default function CheckoutPanel({
     : freeAmount
       ? topupAmountCents ?? 0
       : selectedVariant?.priceCents ?? product.priceCents ?? 0;
+  // Linha "Preço Premium Plus" (só exibição): por variante selecionada, ou do
+  // produto sem variante; nunca para quem já paga com saldo ao preço Plus.
+  const premiumPlusHintCents = premiumPlusHintPricesProp && premiumPlusPlan?.method !== "balance"
+    ? premiumPlusHint(
+        selectedVariant
+          ? premiumPlusHintPricesProp.variants[selectedVariant.id]
+          : product.variants.length ? null : premiumPlusHintPricesProp.productCents,
+        unitPriceCents,
+      )
+    : null;
   const variantOptionPrice = (variant: ProductDTO["variants"][number]) =>
     variant.premiumPlus ? premiumPlusPayment(balanceSnapshot, variant.premiumPlus, checkoutQuantity).unitCents : variant.priceCents;
   // PARTE 1/3/4: cliente logado com cadastro completo pula o formulário;
@@ -690,6 +709,12 @@ export default function CheckoutPanel({
                         <small>Disponível {money(balancePayment.balanceCents)}</small>
                       </label>
                     </fieldset>
+                  )}
+                  {premiumPlusHintCents !== null && (
+                    <p className="checkout-premium-plus-hint">
+                      {premiumPlusHintText(premiumPlusHintCents)}{" "}
+                      <Link href={PREMIUM_PLUS_HINT_HREF}>{PREMIUM_PLUS_HINT_LINK_TEXT}</Link>
+                    </p>
                   )}
                   <div className="checkout-fields">
                     {product.variants.length > 0 && !lockedVariantId && (
