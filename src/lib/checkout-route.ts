@@ -3,6 +3,7 @@ import { checkoutSchema } from "./checkout-schema";
 import { orderDto } from "./dto";
 import { AsaasClientError } from "./payments/asaas-client";
 import { PixPaymentReconciliationRequiredError } from "./payments/types";
+import { ASAAS_RESPONSE_HEADERS, type AsaasResponseMeta } from "./payments/asaas-response-meta";
 import { IncompleteCheckoutIdentityError } from "./checkout-identity";
 import { CheckoutQuantityError } from "./checkout-quantity";
 import { ManualAccountFieldError, manualAccountErrorMessage } from "./manual-account-field";
@@ -16,9 +17,20 @@ type CreateOrder = (
 >;
 type SafeLog = (message: string, context: Record<string, unknown>) => void;
 
+// Metadados da resposta: copia campo a campo (e só os headers da lista fixa),
+// para que nada além do permitido entre no log mesmo se o objeto crescer.
+function safeResponseMeta(meta: AsaasResponseMeta | null) {
+  if (!meta) return null;
+  const headers: AsaasResponseMeta["headers"] = {};
+  for (const name of ASAAS_RESPONSE_HEADERS) if (typeof meta.headers[name] === "string") headers[name] = meta.headers[name];
+  return { headers, bodyBytes: meta.bodyBytes, bodySnippet: meta.bodySnippet, durationMs: meta.durationMs, partialResponse: meta.partialResponse };
+}
+
 // Campos permitidos no log: o nome e o código do erro, o status HTTP, a etapa
 // da chamada à Asaas e errors[] já sanitizado (code/description, sem dados do
-// cliente). Nunca o corpo, headers, a chave ou o input do checkout.
+// cliente) e os metadados da resposta (headers da lista fixa, tamanho, trecho
+// sanitizado de corpo de erro não JSON, duração). Nunca o corpo de sucesso,
+// outros headers, a chave ou o input do checkout.
 function safeCheckoutError(error: unknown) {
   if (error instanceof AsaasClientError)
     return {
@@ -27,6 +39,7 @@ function safeCheckoutError(error: unknown) {
       status: error.status,
       asaasStage: error.stage,
       asaasErrors: error.providerErrors.map(({ code, description }) => ({ code, description })),
+      asaasResponse: safeResponseMeta(error.response),
     };
   if (error instanceof PixPaymentReconciliationRequiredError)
     return {
@@ -36,6 +49,7 @@ function safeCheckoutError(error: unknown) {
       asaasStage: error.stage,
       asaasReason: error.providerCode,
       asaasErrors: error.providerErrors.map(({ code, description }) => ({ code, description })),
+      asaasResponse: safeResponseMeta(error.providerResponse),
     };
   if (error instanceof Error)
     return { type: error.name, code: "CHECKOUT_INTERNAL_ERROR", status: null };
