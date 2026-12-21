@@ -1,6 +1,7 @@
 import { PaymentStatus } from "@prisma/client";
 import { resolveAsaasApiKey } from "./asaas-api-key";
-import { AsaasClient, AsaasClientError, ASAAS_PRODUCTION_BASE_URL, ASAAS_SANDBOX_BASE_URL } from "./asaas-client";
+import { AsaasClient, AsaasClientError, ASAAS_PRODUCTION_BASE_URL, ASAAS_SANDBOX_BASE_URL, type AsaasStage } from "./asaas-client";
+import { redactAsaasErrorDetails } from "./asaas-error-details";
 import type {
   ParsedPaymentWebhook,
   PaymentCancelResult,
@@ -13,6 +14,26 @@ import type {
 import { PaymentProviderNotConnectedError, PixPaymentReconciliationRequiredError } from "./types";
 
 export const ASAAS_API_BASE_URL = ASAAS_SANDBOX_BASE_URL;
+
+// Só anota a etapa (e mascara dados conhecidos do cliente) no erro que já ia
+// ser lançado: o mesmo erro é relançado, sem mudar retry, status nem fluxo.
+function tagAsaasStage(error: unknown, stage: AsaasStage, knownValues: readonly string[] = []) {
+  if (!(error instanceof AsaasClientError)) return;
+  error.stage ??= stage;
+  if (knownValues.length) error.providerErrors = redactAsaasErrorDetails(error.providerErrors, knownValues);
+}
+async function atStage<T>(stage: AsaasStage, knownValues: readonly string[], call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    tagAsaasStage(error, stage, knownValues);
+    throw error;
+  }
+}
+const customerValues = (input: PixPaymentInput) =>
+  [input.customer.name, input.customer.email, input.customer.cpfCnpj, input.customer.mobilePhone].filter(
+    (value): value is string => typeof value === "string" && value.trim() !== "",
+  );
 type CustomerResponse = { id?: string };
 type PaymentResponse = { id?: string; status?: string };
 export type AsaasPaymentSnapshot = { id: string; status: string; value: number; externalReference: string | null };
@@ -54,7 +75,7 @@ export class AsaasPaymentProvider implements PaymentProvider {
     const client=this.configured();const maxAttempts=this.pixOptions.maxAttempts??3;const wait=this.pixOptions.wait??((milliseconds:number)=>new Promise<void>((resolve)=>setTimeout(resolve,milliseconds)));
     for(let attempt=1;attempt<=maxAttempts;attempt++){
       try{const qr=await client.request<PixResponse>(`/payments/${encodeURIComponent(externalPaymentId)}/pixQrCode`);if(!qr.payload||!qr.encodedImage||!qr.expirationDate)throw new Error("ASAAS_INVALID_PIX_RESPONSE");return{externalPaymentId,pixCode:qr.payload,qrCode:qr.encodedImage,expiresAt:new Date(qr.expirationDate)};}
-      catch(error){const retryable=error instanceof AsaasClientError&&error.status===400&&error.providerReason==="PIX_NOT_READY";if(!retryable||attempt===maxAttempts)throw error;await wait(attempt*400);}
+      catch(error){tagAsaasStage(error,"GET /payments/{id}/pixQrCode");const retryable=error instanceof AsaasClientError&&error.status===400&&error.providerReason==="PIX_NOT_READY";if(!retryable||attempt===maxAttempts)throw error;await wait(attempt*400);}
     }
     throw new Error("ASAAS_INVALID_PIX_RESPONSE");
   }
@@ -64,11 +85,12 @@ export class AsaasPaymentProvider implements PaymentProvider {
   }
   async createPixPayment(input: PixPaymentInput): Promise<PixPaymentResult> {
     const client = this.configured();
+    const knownValues = customerValues(input);
     let customerId = input.customer.externalCustomerId;
     if (!customerId) {
       if (!input.customer.cpfCnpj)
         throw new Error("ASAAS_CUSTOMER_DOCUMENT_REQUIRED");
-      const customer = await client.request<CustomerResponse>("/customers", {
+      const customer = await atStage("POST /customers", knownValues, () => client.request<CustomerResponse>("/customers", {
         method: "POST",
         body: JSON.stringify({
           name: input.customer.name,
@@ -78,12 +100,12 @@ export class AsaasPaymentProvider implements PaymentProvider {
           externalReference: input.customer.internalId,
           notificationDisabled: true,
         }),
-      });
+      }));
       if (!customer.id) throw new Error("ASAAS_INVALID_CUSTOMER_RESPONSE");
       customerId = customer.id;
     }
     const dueDate = input.expiresAt.toISOString().slice(0, 10);
-    const payment = await client.request<PaymentResponse>("/payments", {
+    const payment = await atStage("POST /payments", knownValues, () => client.request<PaymentResponse>("/payments", {
       method: "POST",
       body: JSON.stringify({
         customer: customerId,
@@ -93,10 +115,10 @@ export class AsaasPaymentProvider implements PaymentProvider {
         description: `Pedido BancadaSoft ${input.orderId}`,
         externalReference: input.orderId,
       }),
-    });
+    }));
     if (!payment.id) throw new Error("ASAAS_INVALID_PAYMENT_RESPONSE");
     let qr:PixPaymentDetails;
-    try{qr=await this.getPixPaymentDetails(payment.id);}catch(error){const providerCode=error instanceof AsaasClientError?error.providerReason??error.message:"ASAAS_PIX_LOOKUP_FAILED";throw new PixPaymentReconciliationRequiredError(payment.id,customerId,providerCode);}
+    try{qr=await this.getPixPaymentDetails(payment.id);}catch(error){const providerCode=error instanceof AsaasClientError?error.providerReason??error.message:"ASAAS_PIX_LOOKUP_FAILED";const providerErrors=error instanceof AsaasClientError?redactAsaasErrorDetails(error.providerErrors,knownValues):[];throw new PixPaymentReconciliationRequiredError(payment.id,customerId,providerCode,"GET /payments/{id}/pixQrCode",providerErrors);}
     return {
       externalPaymentId: payment.id,
       externalCustomerId: customerId,

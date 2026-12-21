@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { checkoutSchema } from "./checkout-schema";
 import { orderDto } from "./dto";
 import { AsaasClientError } from "./payments/asaas-client";
+import { PixPaymentReconciliationRequiredError } from "./payments/types";
 import { IncompleteCheckoutIdentityError } from "./checkout-identity";
 import { CheckoutQuantityError } from "./checkout-quantity";
 import { ManualAccountFieldError, manualAccountErrorMessage } from "./manual-account-field";
@@ -15,9 +16,27 @@ type CreateOrder = (
 >;
 type SafeLog = (message: string, context: Record<string, unknown>) => void;
 
+// Campos permitidos no log: o nome e o código do erro, o status HTTP, a etapa
+// da chamada à Asaas e errors[] já sanitizado (code/description, sem dados do
+// cliente). Nunca o corpo, headers, a chave ou o input do checkout.
 function safeCheckoutError(error: unknown) {
   if (error instanceof AsaasClientError)
-    return { type: error.name, code: error.message, status: error.status };
+    return {
+      type: error.name,
+      code: error.message,
+      status: error.status,
+      asaasStage: error.stage,
+      asaasErrors: error.providerErrors.map(({ code, description }) => ({ code, description })),
+    };
+  if (error instanceof PixPaymentReconciliationRequiredError)
+    return {
+      type: error.name,
+      code: "CHECKOUT_INTERNAL_ERROR",
+      status: null,
+      asaasStage: error.stage,
+      asaasReason: error.providerCode,
+      asaasErrors: error.providerErrors.map(({ code, description }) => ({ code, description })),
+    };
   if (error instanceof Error)
     return { type: error.name, code: "CHECKOUT_INTERNAL_ERROR", status: null };
   return { type: "UnknownError", code: "CHECKOUT_INTERNAL_ERROR", status: null };
