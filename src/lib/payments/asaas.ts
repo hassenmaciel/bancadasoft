@@ -1,7 +1,7 @@
 import { PaymentStatus } from "@prisma/client";
 import { resolveAsaasApiKey } from "./asaas-api-key";
 import { AsaasClient, AsaasClientError, ASAAS_PRODUCTION_BASE_URL, ASAAS_SANDBOX_BASE_URL, type AsaasStage } from "./asaas-client";
-import { redactAsaasErrorDetails } from "./asaas-error-details";
+import { redactAsaasErrorDetails, sanitizeAsaasErrorText } from "./asaas-error-details";
 import type {
   ParsedPaymentWebhook,
   PaymentCancelResult,
@@ -21,6 +21,13 @@ function tagAsaasStage(error: unknown, stage: AsaasStage, knownValues: readonly 
   if (!(error instanceof AsaasClientError)) return;
   error.stage ??= stage;
   if (knownValues.length) error.providerErrors = redactAsaasErrorDetails(error.providerErrors, knownValues);
+  redactResponseSnippet(error, knownValues);
+}
+// O trecho do corpo de erro já vem sanitizado; aqui só se mascaram também os
+// valores conhecidos do cliente.
+function redactResponseSnippet(error: AsaasClientError, knownValues: readonly string[]) {
+  if (!knownValues.length || !error.response?.bodySnippet) return;
+  error.response = { ...error.response, bodySnippet: sanitizeAsaasErrorText(error.response.bodySnippet, knownValues) };
 }
 async function atStage<T>(stage: AsaasStage, knownValues: readonly string[], call: () => Promise<T>): Promise<T> {
   try {
@@ -118,7 +125,7 @@ export class AsaasPaymentProvider implements PaymentProvider {
     }));
     if (!payment.id) throw new Error("ASAAS_INVALID_PAYMENT_RESPONSE");
     let qr:PixPaymentDetails;
-    try{qr=await this.getPixPaymentDetails(payment.id);}catch(error){const providerCode=error instanceof AsaasClientError?error.providerReason??error.message:"ASAAS_PIX_LOOKUP_FAILED";const providerErrors=error instanceof AsaasClientError?redactAsaasErrorDetails(error.providerErrors,knownValues):[];throw new PixPaymentReconciliationRequiredError(payment.id,customerId,providerCode,"GET /payments/{id}/pixQrCode",providerErrors);}
+    try{qr=await this.getPixPaymentDetails(payment.id);}catch(error){const providerCode=error instanceof AsaasClientError?error.providerReason??error.message:"ASAAS_PIX_LOOKUP_FAILED";const providerErrors=error instanceof AsaasClientError?redactAsaasErrorDetails(error.providerErrors,knownValues):[];if(error instanceof AsaasClientError)redactResponseSnippet(error,knownValues);throw new PixPaymentReconciliationRequiredError(payment.id,customerId,providerCode,"GET /payments/{id}/pixQrCode",providerErrors,error instanceof AsaasClientError?error.response:null);}
     return {
       externalPaymentId: payment.id,
       externalCustomerId: customerId,

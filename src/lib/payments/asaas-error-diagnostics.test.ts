@@ -125,7 +125,7 @@ describe("log do checkout", () => {
     expect(message).toBe("[checkout] Falha ao gerar PIX.");
     expect(context).toMatchObject({ stage: "create_order", type: "AsaasClientError", code: "ASAAS_HTTP_400", status: 400, asaasStage: "POST /payments" });
     expect(context.asaasErrors).toHaveLength(2);
-    expect(Object.keys(context).sort()).toEqual(["asaasErrors", "asaasStage", "code", "stage", "status", "type"]);
+    expect(Object.keys(context).sort()).toEqual(["asaasErrors", "asaasResponse", "asaasStage", "code", "stage", "status", "type"]);
     expectClean(log.mock.calls);
   });
 
@@ -166,11 +166,12 @@ describe("diagnóstico do Admin", () => {
     expect(JSON.stringify(result)).not.toContain(CPF_FORMATTED);
   });
 
-  it("corpo que não é JSON vira só o formato, sem conteúdo", async () => {
+  it("corpo que não é JSON: sem errors[], com o formato e só o trecho sanitizado", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(head()).mockResolvedValueOnce(new Response(`<html>The page could not be found ${EMAIL}</html>`, { status: 404, headers: { "content-type": "text/html" } }));
     const result = await testAsaasConnection(env, fetcher);
     expect(result).toMatchObject({ httpStatus: 404, responseFormat: "NOT_JSON", providerErrors: [] });
-    expect(JSON.stringify(result)).not.toContain("could not be found");
+    // Desde fix/asaas-response-headers, o trecho sanitizado do corpo de erro não JSON entra no diagnóstico.
+    expect(result.responseMeta?.bodySnippet).toBe("<html>The page could not be found [e-mail]</html>");
     expectClean(result);
   });
 
