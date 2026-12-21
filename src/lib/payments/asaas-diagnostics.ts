@@ -1,4 +1,5 @@
 import { resolveAsaasApiKey } from "./asaas-api-key";
+import { asaasErrorDetails, type AsaasProviderErrorDetail } from "./asaas-error-details";
 export const ASAAS_SANDBOX_URL = "https://api-sandbox.asaas.com/v3";
 export const ASAAS_PRODUCTION_URL = "https://api.asaas.com/v3";
 const ALLOWED_BASE_URLS = new Map([
@@ -46,7 +47,19 @@ export type AsaasDiagnosticDTO = {
   requestAttempted: boolean;
   error: SafeError | null;
   connectivity: { attempted: boolean; reachable: boolean | null; httpStatus: number | null; error: SafeError | null };
+  // Só quando a consulta de saldo NÃO devolve 200: errors[] sanitizado e o
+  // formato do corpo. Com 200 o corpo (o saldo) nunca é lido.
+  providerErrors: AsaasProviderErrorDetail[];
+  responseFormat: "JSON" | "NOT_JSON" | "EMPTY" | null;
 };
+
+const ERROR_BODY_MAX = 16_384;
+async function readErrorBody(response: Response): Promise<Pick<AsaasDiagnosticDTO, "providerErrors" | "responseFormat">> {
+  let text = "";
+  try { text = (await response.text()).slice(0, ERROR_BODY_MAX); } catch { return { providerErrors: [], responseFormat: null }; }
+  if (!text.trim()) return { providerErrors: [], responseFormat: "EMPTY" };
+  try { return { providerErrors: asaasErrorDetails(JSON.parse(text)), responseFormat: "JSON" }; } catch { return { providerErrors: [], responseFormat: "NOT_JSON" }; }
+}
 
 type RuntimeConfig = AsaasDiagnosticDTO & { apiKey: string | null; effectiveBaseUrl: string };
 
@@ -115,7 +128,7 @@ export function readAsaasRuntimeConfig(env: NodeJS.ProcessEnv = process.env): Ru
     apiKeyConfigured, apiKeySource, apiKeyReason, webhookTokenConfigured, authentication: "NOT_TESTED", httpStatus: null, checkedAt: null,
     configurationError: reason !== null, reason, category: !requestUrlValid ? "URL" : !apiKeyHeaderValid && apiKeyConfigured ? "HEADER" : null,
     target, requestUrlValid, apiKeyHeaderValid, requestAttempted: false, error: null,
-    connectivity: { attempted: false, reachable: null, httpStatus: null, error: null }, apiKey, effectiveBaseUrl,
+    connectivity: { attempted: false, reachable: null, httpStatus: null, error: null }, providerErrors: [], responseFormat: null, apiKey, effectiveBaseUrl,
   };
 }
 
@@ -159,9 +172,12 @@ export async function testAsaasConnection(env: NodeJS.ProcessEnv = process.env, 
     }
     try {
       const response = await fetcher(request);
-      try { await response.body?.cancel(); } catch { /* response content is intentionally discarded */ }
       const ok = response.status === 200;
-      return { ...publicAsaasDiagnostic(config), connectivity, ok, authentication: ok ? "ONLINE" : "ERROR", httpStatus: response.status, checkedAt, reason: ok ? null : response.status === 401 ? "AUTHENTICATION_FAILED" : "HTTP_ERROR", category: ok ? null : response.status === 401 ? "AUTH" : "HTTP", requestAttempted: true };
+      // 200: o corpo (saldo) é descartado sem leitura, como antes.
+      let body: Pick<AsaasDiagnosticDTO, "providerErrors" | "responseFormat"> = { providerErrors: [], responseFormat: null };
+      if (ok) { try { await response.body?.cancel(); } catch { /* response content is intentionally discarded */ } }
+      else body = await readErrorBody(response);
+      return { ...publicAsaasDiagnostic(config), ...body, connectivity, ok, authentication: ok ? "ONLINE" : "ERROR", httpStatus: response.status, checkedAt, reason: ok ? null : response.status === 401 ? "AUTHENTICATION_FAILED" : "HTTP_ERROR", category: ok ? null : response.status === 401 ? "AUTH" : "HTTP", requestAttempted: true };
     } catch (error) {
       const safeError = safeFetchError(error);
       return { ...publicAsaasDiagnostic(config), connectivity, authentication: "ERROR", checkedAt, reason: safeError.category === "TIMEOUT" ? "TIMEOUT" : "NETWORK_ERROR", category: safeError.category, requestAttempted: true, error: safeError };
